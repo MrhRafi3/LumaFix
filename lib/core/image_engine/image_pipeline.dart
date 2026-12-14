@@ -30,19 +30,28 @@ class PreviewFrame {
   final ui.Image? uiImage;
   final Uint8List? jpegBytes;
   final bool isNative;
+  final bool isCancelled;
   final double renderLatencyMs;
 
   const PreviewFrame.native({
     required ui.Image this.uiImage,
     this.renderLatencyMs = 0.0,
   }) : jpegBytes = null,
-       isNative = true;
+       isNative = true,
+       isCancelled = false;
 
   const PreviewFrame.fallback({
     required Uint8List this.jpegBytes,
     this.renderLatencyMs = 0.0,
   }) : uiImage = null,
-       isNative = false;
+       isNative = false,
+       isCancelled = false;
+
+  const PreviewFrame.cancelled({this.renderLatencyMs = 0.0})
+    : uiImage = null,
+      jpegBytes = null,
+      isNative = true,
+      isCancelled = true;
 
   void dispose() {
     uiImage?.dispose();
@@ -290,7 +299,10 @@ class ImagePipeline {
             state: state,
           );
           if (processedRgba == null) {
-            throw const PreviewRenderCancelledException();
+            sw.stop();
+            return PreviewFrame.cancelled(
+              renderLatencyMs: sw.elapsedMicroseconds / 1000.0,
+            );
           }
         } else {
           final extendedResult = await compute(

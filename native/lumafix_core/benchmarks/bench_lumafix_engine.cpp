@@ -402,6 +402,80 @@ int main() {
     bench_res("24 MP (6000x4000, 24 MP)", 6000, 4000, 5);
     bench_res("48 MP (8000x6000, 48 MP)", 8000, 6000, 3);
 
+    printf("\n--- Stage D Kernel Benchmarks (1200x670) ---\n");
+    {
+        LumaFixGeometryParameters gp{};
+        gp.rotation_angle = 5.0f;
+        gp.crop_left = 0.05f; gp.crop_top = 0.05f;
+        gp.crop_right = 0.95f; gp.crop_bottom = 0.95f;
+        int32_t gw = 0, gh = 0;
+        lumafix_compute_geometry_dimensions(width, height, &gp, &gw, &gh);
+        std::vector<uint8_t> g_dst_mem(static_cast<size_t>(gw * gh * 4), 0);
+        LumaFixImageBuffer g_dst{g_dst_mem.data(), gw, gh, gw * 4, LUMAFIX_PIXEL_FORMAT_RGBA8888};
+        std::vector<double> times;
+        times.reserve(20);
+        lumafix_transform_geometry_rgba8(&src, &g_dst, &gp);
+        for (int i = 0; i < 20; ++i) {
+            auto start = std::chrono::high_resolution_clock::now();
+            lumafix_transform_geometry_rgba8(&src, &g_dst, &gp);
+            auto end = std::chrono::high_resolution_clock::now();
+            times.push_back(std::chrono::duration<double, std::milli>(end - start).count());
+        }
+        print_benchmark_row("Geometry (5deg + crop)", compute_stats(times));
+    }
+    {
+        // Fill skin-like pixels for worst-case portrait bilateral filter
+        std::vector<uint8_t> p_src_mem(total_bytes, 0);
+        for (size_t i = 0; i < total_bytes; i += 4) {
+            p_src_mem[i] = 210; p_src_mem[i + 1] = 150; p_src_mem[i + 2] = 120; p_src_mem[i + 3] = 255;
+        }
+        LumaFixImageBuffer p_src{p_src_mem.data(), width, height, stride, LUMAFIX_PIXEL_FORMAT_RGBA8888};
+        LumaFixPortraitParameters pp{60.0f, 20.0f, nullptr, 0};
+        std::vector<double> times;
+        times.reserve(15);
+        lumafix_process_portrait_rgba8(&p_src, &dst, &pp);
+        for (int i = 0; i < 15; ++i) {
+            auto start = std::chrono::high_resolution_clock::now();
+            lumafix_process_portrait_rgba8(&p_src, &dst, &pp);
+            auto end = std::chrono::high_resolution_clock::now();
+            times.push_back(std::chrono::duration<double, std::milli>(end - start).count());
+        }
+        print_benchmark_row("Portrait (SkinSmooth60+Brighten20)", compute_stats(times));
+    }
+    {
+        LumaFixMaskDescriptor md{};
+        md.type = LUMAFIX_MASK_RADIAL_GRADIENT;
+        md.is_visible = 1; md.opacity = 1.0f; md.density = 1.0f;
+        md.radial_center_x = 0.5f; md.radial_center_y = 0.5f;
+        md.radial_radius_x = 0.4f; md.radial_radius_y = 0.4f; md.radial_feather = 0.5f;
+        md.adjustments.exposure = 25.0f;
+        md.adjustments.contrast = 15.0f;
+        md.adjustments.saturation = 10.0f;
+        std::vector<double> times;
+        times.reserve(20);
+        lumafix_apply_masks_rgba8(&src, &dst, &md, 1, 0);
+        for (int i = 0; i < 20; ++i) {
+            auto start = std::chrono::high_resolution_clock::now();
+            lumafix_apply_masks_rgba8(&src, &dst, &md, 1, 0);
+            auto end = std::chrono::high_resolution_clock::now();
+            times.push_back(std::chrono::duration<double, std::milli>(end - start).count());
+        }
+        print_benchmark_row("Selective Mask (Radial+Tone)", compute_stats(times));
+    }
+    {
+        uint32_t hr[256], hg[256], hb[256], hl[256];
+        std::vector<double> times;
+        times.reserve(iterations);
+        lumafix_compute_histogram_rgba8(&src, hr, hg, hb, hl);
+        for (int i = 0; i < iterations; ++i) {
+            auto start = std::chrono::high_resolution_clock::now();
+            lumafix_compute_histogram_rgba8(&src, hr, hg, hb, hl);
+            auto end = std::chrono::high_resolution_clock::now();
+            times.push_back(std::chrono::duration<double, std::milli>(end - start).count());
+        }
+        print_benchmark_row("Histogram (R/G/B/Luma)", compute_stats(times));
+    }
+
     printf("\n========================================================================================\n");
     printf("Benchmark Complete.\n");
     printf("========================================================================================\n");
