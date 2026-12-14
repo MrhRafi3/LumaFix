@@ -171,16 +171,11 @@ class ImagePipeline {
     return true;
   }
 
-  /// Checks whether an EditState is supported by Phase 6+ unified native pipeline
-  /// (All Tone adjustments including Vibrance & Clarity, Tone Curves, HSL Color Mixer,
-  /// Vignette, B&W mode, Film Grain, Vintage, Drama, Bloom, Glow, Chromatic Aberration,
-  /// Lens Blur, and Structure).
+  /// Checks whether an EditState is supported by the Stage D unified native pipeline
+  /// (All Tone adjustments, Tone Curves, HSL Color Mixer, Vignette, B&W mode, Film Grain,
+  /// Vintage, Drama, Bloom, Glow, Chromatic Aberration, Lens Blur, Structure, Sharpening,
+  /// Geometry, Portrait Retouching, and Selective Masks).
   static bool isNativePhase6Compatible(EditState state) {
-    if (!state.geometry.isIdentity) return false;
-    if (!state.portrait.isIdentity) return false;
-    if (state.effects.bloom != 0.0) return false;
-    if (state.effects.chromaticAberration != 0.0) return false;
-    if (state.masks.isNotEmpty) return false;
     return true;
   }
 
@@ -278,28 +273,53 @@ class ImagePipeline {
         rawPreviewRgba8 != null &&
         isNativeCompatible(state)) {
       try {
-        final processedRgba = await NativePreviewWorker.instance.render(
-          rgbaBytes: rawPreviewRgba8,
-          width: previewBase.width,
-          height: previewBase.height,
-          state: state,
-        );
+        Uint8List? processedRgba;
+        int outW = previewBase.width;
+        int outH = previewBase.height;
 
-        if (processedRgba == null) {
-          throw const PreviewRenderCancelledException();
+        final hasExtendedStages =
+            !state.geometry.isIdentity ||
+            !state.portrait.isIdentity ||
+            state.masks.isNotEmpty;
+
+        if (!hasExtendedStages) {
+          processedRgba = await NativePreviewWorker.instance.render(
+            rgbaBytes: rawPreviewRgba8,
+            width: previewBase.width,
+            height: previewBase.height,
+            state: state,
+          );
+          if (processedRgba == null) {
+            throw const PreviewRenderCancelledException();
+          }
+        } else {
+          final extendedResult = await compute(
+            _isolatePreviewExtendedEntry,
+            _ExtendedPreviewTask(
+              rgbaBytes: rawPreviewRgba8,
+              width: previewBase.width,
+              height: previewBase.height,
+              state: state,
+              customLibraryPath: LumaFixNativeEngine.activeLibraryPath,
+              engineMode: LumaFixNativeEngine.engineMode,
+            ),
+          );
+          processedRgba = extendedResult.bytes;
+          outW = extendedResult.width;
+          outH = extendedResult.height;
         }
 
         final uiImage = await decodeRgbaPixels(
           processedRgba,
-          previewBase.width,
-          previewBase.height,
+          outW,
+          outH,
         );
         sw.stop();
         final latencyMs = sw.elapsedMicroseconds / 1000.0;
         _logPreviewDiagnostics(
           isNative: true,
-          width: previewBase.width,
-          height: previewBase.height,
+          width: outW,
+          height: outH,
           latencyMs: latencyMs,
         );
         return PreviewFrame.native(
@@ -692,55 +712,97 @@ Uint8List _isolateProcessEntry(_PipelineTask task) {
     try {
       final engine = LumaFixNativeEngine.instance;
       if (engine != null) {
-        var working = decoded;
-
-        // Downscale if requested
-        if (task.maxDimension != null &&
-            (working.width > task.maxDimension! ||
-                working.height > task.maxDimension!)) {
-          if (working.width >= working.height) {
-            final targetH =
-                (working.height * (task.maxDimension! / working.width)).round();
-            working = img.copyResize(
-              working,
-              width: task.maxDimension!,
-              height: math.max(1, targetH),
-            );
-          } else {
-            final targetW =
-                (working.width * (task.maxDimension! / working.height)).round();
-            working = img.copyResize(
-              working,
-              width: math.max(1, targetW),
-              height: task.maxDimension!,
-            );
-          }
-        }
-
         // Use 4 channels for PNG (or images with alpha), 3 channels for standard JPEG export
         final numChannels =
-            (task.outputPng || (working.numChannels == 4 && working.hasAlpha))
+            (task.outputPng || (decoded.numChannels == 4 && decoded.hasAlpha))
             ? 4
             : 3;
-        final rawBytes = (working.numChannels == numChannels)
-            ? working.toUint8List()
-            : working.convert(numChannels: numChannels).toUint8List();
+        Uint8List rawBytes = (decoded.numChannels == numChannels)
+            ? decoded.toUint8List()
+            : decoded.convert(numChannels: numChannels).toUint8List();
 
-        // Process in-place through native C++ unified pipeline
+        int outW = decoded.width;
+        int outH = decoded.height;
+
         final nativeSw = Stopwatch()..start();
+
+        // 4a. Native Geometry (Rotation, Straighten, Flips, Crop)
+        if (!task.state.geometry.isIdentity) {
+          final geo = engine.transformGeometryRgba8(
+            rgbaBytes: rawBytes,
+            width: outW,
+            height: outH,
+            geometry: task.state.geometry,
+            numChannels: numChannels,
+          );
+          rawBytes = geo.bytes;
+          outW = geo.width;
+          outH = geo.height;
+        }
+
+        // 4b. Native Resample Downscale if requested
+        if (task.maxDimension != null &&
+            (outW > task.maxDimension! || outH > task.maxDimension!)) {
+          final int targetW;
+          final int targetH;
+          if (outW >= outH) {
+            targetW = task.maxDimension!;
+            targetH = math.max(1, (outH * (task.maxDimension! / outW)).round());
+          } else {
+            targetH = task.maxDimension!;
+            targetW = math.max(1, (outW * (task.maxDimension! / outH)).round());
+          }
+          rawBytes = engine.resizeRgba8(
+            rgbaBytes: rawBytes,
+            srcWidth: outW,
+            srcHeight: outH,
+            dstWidth: targetW,
+            dstHeight: targetH,
+            numChannels: numChannels,
+          );
+          outW = targetW;
+          outH = targetH;
+        }
+
+        // 4c. Native Portrait Retouching
+        if (!task.state.portrait.isIdentity) {
+          rawBytes = engine.processPortraitRgba8(
+            rgbaBytes: rawBytes,
+            width: outW,
+            height: outH,
+            portrait: task.state.portrait,
+            inPlace: true,
+            numChannels: numChannels,
+          );
+        }
+
+        // 4d. Native Unified Color / Effects / Details Pipeline
         final processedBytes = engine.processPipelineRgba8(
           rgbaBytes: rawBytes,
-          width: working.width,
-          height: working.height,
+          width: outW,
+          height: outH,
           state: task.state,
           inPlace: true,
           numChannels: numChannels,
         );
+
+        // 4e. Native Selective Masks
+        if (task.state.masks.isNotEmpty) {
+          engine.applyMasksRgba8(
+            rgbaBytes: processedBytes,
+            width: outW,
+            height: outH,
+            masks: task.state.masks,
+            showOverlay: task.state.showMaskOverlay,
+            inPlace: true,
+            numChannels: numChannels,
+          );
+        }
         nativeSw.stop();
 
         final resultImage = img.Image.fromBytes(
-          width: working.width,
-          height: working.height,
+          width: outW,
+          height: outH,
           bytes: processedBytes.buffer,
           numChannels: numChannels,
           order: (numChannels == 4)
@@ -760,7 +822,7 @@ Uint8List _isolateProcessEntry(_PipelineTask task) {
         if (kDebugMode) {
           debugPrint(
             '[LUMAFIX-ENGINE] Full-resolution export processed via NATIVE C++ '
-            '(${working.width}x${working.height}, channels: $numChannels, format: ${task.outputPng ? 'PNG' : 'JPEG'}, '
+            '(${outW}x$outH, channels: $numChannels, format: ${task.outputPng ? 'PNG' : 'JPEG'}, '
             'nativeTime: ${nativeSw.elapsedMilliseconds}ms, totalTime: ${totalSw.elapsedMilliseconds}ms)',
           );
         }
@@ -827,4 +889,88 @@ Uint8List _isolateProcessFastEntry(_FastPipelineTask task) {
   return Uint8List.fromList(
     img.encodeJpg(processed, quality: task.jpegQuality),
   );
+}
+
+class _ExtendedPreviewTask {
+  final Uint8List rgbaBytes;
+  final int width;
+  final int height;
+  final EditState state;
+  final String? customLibraryPath;
+  final EngineMode engineMode;
+
+  const _ExtendedPreviewTask({
+    required this.rgbaBytes,
+    required this.width,
+    required this.height,
+    required this.state,
+    this.customLibraryPath,
+    this.engineMode = EngineMode.auto,
+  });
+}
+
+({Uint8List bytes, int width, int height}) _isolatePreviewExtendedEntry(
+  _ExtendedPreviewTask task,
+) {
+  if (task.engineMode != EngineMode.dartOnly) {
+    LumaFixNativeEngine.tryLoad(customLibraryPath: task.customLibraryPath);
+    LumaFixNativeEngine.engineMode = task.engineMode;
+  }
+  final engine = LumaFixNativeEngine.instance;
+  if (engine == null) {
+    throw StateError('Native engine unavailable in extended preview isolate');
+  }
+
+  Uint8List buf = task.rgbaBytes;
+  int w = task.width;
+  int h = task.height;
+
+  if (!task.state.geometry.isIdentity) {
+    final geo = engine.transformGeometryRgba8(
+      rgbaBytes: buf,
+      width: w,
+      height: h,
+      geometry: task.state.geometry,
+      numChannels: 4,
+    );
+    buf = geo.bytes;
+    w = geo.width;
+    h = geo.height;
+  } else {
+    buf = Uint8List.fromList(buf);
+  }
+
+  if (!task.state.portrait.isIdentity) {
+    engine.processPortraitRgba8(
+      rgbaBytes: buf,
+      width: w,
+      height: h,
+      portrait: task.state.portrait,
+      inPlace: true,
+      numChannels: 4,
+    );
+  }
+
+  engine.processPipelineRgba8(
+    rgbaBytes: buf,
+    width: w,
+    height: h,
+    state: task.state,
+    inPlace: true,
+    numChannels: 4,
+  );
+
+  if (task.state.masks.isNotEmpty) {
+    engine.applyMasksRgba8(
+      rgbaBytes: buf,
+      width: w,
+      height: h,
+      masks: task.state.masks,
+      showOverlay: task.state.showMaskOverlay,
+      inPlace: true,
+      numChannels: 4,
+    );
+  }
+
+  return (bytes: buf, width: w, height: h);
 }

@@ -1,5 +1,6 @@
 import 'dart:ffi' as ffi;
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import '../models/edit_state.dart';
@@ -407,6 +408,277 @@ typedef _SessionDestroyC =
 typedef _SessionDestroyDart =
     void Function(ffi.Pointer<LumaFixSessionOpaque> session);
 
+/* ============================================================================
+ * Stage D: Geometry, Portrait, Selective Masks & Histogram FFI Structs
+ * ============================================================================ */
+
+final class LumaFixGeometryParameters extends ffi.Struct {
+  @ffi.Int32()
+  external int rotationQuarterTurns;
+
+  @ffi.Float()
+  external double rotationAngle;
+
+  @ffi.Int32()
+  external int flipHorizontal;
+
+  @ffi.Int32()
+  external int flipVertical;
+
+  @ffi.Float()
+  external double cropLeft;
+
+  @ffi.Float()
+  external double cropTop;
+
+  @ffi.Float()
+  external double cropRight;
+
+  @ffi.Float()
+  external double cropBottom;
+}
+
+final class LumaFixBlemishSpot extends ffi.Struct {
+  @ffi.Float()
+  external double x;
+
+  @ffi.Float()
+  external double y;
+
+  @ffi.Float()
+  external double radius;
+}
+
+final class LumaFixPortraitParameters extends ffi.Struct {
+  @ffi.Float()
+  external double skinSmooth;
+
+  @ffi.Float()
+  external double skinBrighten;
+
+  external ffi.Pointer<LumaFixBlemishSpot> blemishes;
+
+  @ffi.Int32()
+  external int blemishCount;
+}
+
+final class LumaFixMaskToneParameters extends ffi.Struct {
+  @ffi.Float()
+  external double exposure;
+
+  @ffi.Float()
+  external double brightness;
+
+  @ffi.Float()
+  external double contrast;
+
+  @ffi.Float()
+  external double highlights;
+
+  @ffi.Float()
+  external double shadows;
+
+  @ffi.Float()
+  external double whites;
+
+  @ffi.Float()
+  external double blacks;
+
+  @ffi.Float()
+  external double warmth;
+
+  @ffi.Float()
+  external double tint;
+
+  @ffi.Float()
+  external double saturation;
+
+  @ffi.Float()
+  external double vibrance;
+
+  @ffi.Float()
+  external double clarity;
+
+  @ffi.Float()
+  external double texture;
+
+  @ffi.Float()
+  external double dehaze;
+
+  external LumaFixHslParameters hsl;
+}
+
+final class LumaFixMaskDescriptor extends ffi.Struct {
+  @ffi.Int32()
+  external int type;
+
+  @ffi.Int32()
+  external int inverted;
+
+  @ffi.Int32()
+  external int isVisible;
+
+  @ffi.Float()
+  external double opacity;
+
+  @ffi.Float()
+  external double density;
+
+  external ffi.Pointer<ffi.Uint8> maskBytes;
+
+  @ffi.Int32()
+  external int maskWidth;
+
+  @ffi.Int32()
+  external int maskHeight;
+
+  @ffi.Float()
+  external double linearStartX;
+
+  @ffi.Float()
+  external double linearStartY;
+
+  @ffi.Float()
+  external double linearEndX;
+
+  @ffi.Float()
+  external double linearEndY;
+
+  @ffi.Float()
+  external double radialCenterX;
+
+  @ffi.Float()
+  external double radialCenterY;
+
+  @ffi.Float()
+  external double radialRadiusX;
+
+  @ffi.Float()
+  external double radialRadiusY;
+
+  @ffi.Float()
+  external double radialFeather;
+
+  external LumaFixMaskToneParameters adjustments;
+}
+
+typedef _ComputeGeometryDimsC =
+    ffi.Int32 Function(
+      ffi.Int32 srcWidth,
+      ffi.Int32 srcHeight,
+      ffi.Pointer<LumaFixGeometryParameters> params,
+      ffi.Pointer<ffi.Int32> outWidth,
+      ffi.Pointer<ffi.Int32> outHeight,
+    );
+typedef _ComputeGeometryDimsDart =
+    int Function(
+      int srcWidth,
+      int srcHeight,
+      ffi.Pointer<LumaFixGeometryParameters> params,
+      ffi.Pointer<ffi.Int32> outWidth,
+      ffi.Pointer<ffi.Int32> outHeight,
+    );
+
+typedef _TransformGeometryC =
+    ffi.Int32 Function(
+      ffi.Pointer<LumaFixImageBuffer> src,
+      ffi.Pointer<LumaFixImageBuffer> dst,
+      ffi.Pointer<LumaFixGeometryParameters> params,
+    );
+typedef _TransformGeometryDart =
+    int Function(
+      ffi.Pointer<LumaFixImageBuffer> src,
+      ffi.Pointer<LumaFixImageBuffer> dst,
+      ffi.Pointer<LumaFixGeometryParameters> params,
+    );
+
+typedef _ResizeRgba8C =
+    ffi.Int32 Function(
+      ffi.Pointer<LumaFixImageBuffer> src,
+      ffi.Pointer<LumaFixImageBuffer> dst,
+    );
+typedef _ResizeRgba8Dart =
+    int Function(
+      ffi.Pointer<LumaFixImageBuffer> src,
+      ffi.Pointer<LumaFixImageBuffer> dst,
+    );
+
+typedef _ProcessPortraitC =
+    ffi.Int32 Function(
+      ffi.Pointer<LumaFixImageBuffer> src,
+      ffi.Pointer<LumaFixImageBuffer> dst,
+      ffi.Pointer<LumaFixPortraitParameters> params,
+    );
+typedef _ProcessPortraitDart =
+    int Function(
+      ffi.Pointer<LumaFixImageBuffer> src,
+      ffi.Pointer<LumaFixImageBuffer> dst,
+      ffi.Pointer<LumaFixPortraitParameters> params,
+    );
+
+typedef _PaintBrushStrokeC =
+    ffi.Int32 Function(
+      ffi.Pointer<ffi.Uint8> buffer,
+      ffi.Int32 width,
+      ffi.Int32 height,
+      ffi.Float x0,
+      ffi.Float y0,
+      ffi.Float x1,
+      ffi.Float y1,
+      ffi.Float radius,
+      ffi.Float hardness,
+      ffi.Float opacity,
+      ffi.Int32 isErase,
+    );
+typedef _PaintBrushStrokeDart =
+    int Function(
+      ffi.Pointer<ffi.Uint8> buffer,
+      int width,
+      int height,
+      double x0,
+      double y0,
+      double x1,
+      double y1,
+      double radius,
+      double hardness,
+      double opacity,
+      int isErase,
+    );
+
+typedef _ApplyMasksC =
+    ffi.Int32 Function(
+      ffi.Pointer<LumaFixImageBuffer> src,
+      ffi.Pointer<LumaFixImageBuffer> dst,
+      ffi.Pointer<LumaFixMaskDescriptor> masks,
+      ffi.Int32 maskCount,
+      ffi.Int32 showOverlay,
+    );
+typedef _ApplyMasksDart =
+    int Function(
+      ffi.Pointer<LumaFixImageBuffer> src,
+      ffi.Pointer<LumaFixImageBuffer> dst,
+      ffi.Pointer<LumaFixMaskDescriptor> masks,
+      int maskCount,
+      int showOverlay,
+    );
+
+typedef _ComputeHistogramC =
+    ffi.Int32 Function(
+      ffi.Pointer<LumaFixImageBuffer> src,
+      ffi.Pointer<ffi.Uint32> outR256,
+      ffi.Pointer<ffi.Uint32> outG256,
+      ffi.Pointer<ffi.Uint32> outB256,
+      ffi.Pointer<ffi.Uint32> outLuma256,
+    );
+typedef _ComputeHistogramDart =
+    int Function(
+      ffi.Pointer<LumaFixImageBuffer> src,
+      ffi.Pointer<ffi.Uint32> outR256,
+      ffi.Pointer<ffi.Uint32> outG256,
+      ffi.Pointer<ffi.Uint32> outB256,
+      ffi.Pointer<ffi.Uint32> outLuma256,
+    );
+
 /// Safe, high-level Dart FFI wrapper for LumaFix native C++ engine.
 class LumaFixNativeEngine {
   /// Global engine execution mode.
@@ -476,6 +748,13 @@ class LumaFixNativeEngine {
   late final _SessionRenderDart _sessionRender;
   late final _SessionCancelDart _sessionCancel;
   late final _SessionDestroyDart _sessionDestroy;
+  late final _ComputeGeometryDimsDart _computeGeometryDims;
+  late final _TransformGeometryDart _transformGeometry;
+  late final _ResizeRgba8Dart _resizeRgba8;
+  late final _ProcessPortraitDart _processPortrait;
+  late final _PaintBrushStrokeDart _paintBrushStroke;
+  late final _ApplyMasksDart _applyMasks;
+  late final _ComputeHistogramDart _computeHistogram;
 
   LumaFixNativeEngine._(this._dylib) {
     _getVersion = _dylib.lookupFunction<_GetVersionC, _GetVersionDart>(
@@ -534,6 +813,32 @@ class LumaFixNativeEngine {
     _sessionDestroy = _dylib
         .lookupFunction<_SessionDestroyC, _SessionDestroyDart>(
           'lumafix_session_destroy',
+        );
+    _computeGeometryDims = _dylib
+        .lookupFunction<_ComputeGeometryDimsC, _ComputeGeometryDimsDart>(
+          'lumafix_compute_geometry_dimensions',
+        );
+    _transformGeometry = _dylib
+        .lookupFunction<_TransformGeometryC, _TransformGeometryDart>(
+          'lumafix_transform_geometry_rgba8',
+        );
+    _resizeRgba8 = _dylib.lookupFunction<_ResizeRgba8C, _ResizeRgba8Dart>(
+      'lumafix_resize_rgba8',
+    );
+    _processPortrait = _dylib
+        .lookupFunction<_ProcessPortraitC, _ProcessPortraitDart>(
+          'lumafix_process_portrait_rgba8',
+        );
+    _paintBrushStroke = _dylib
+        .lookupFunction<_PaintBrushStrokeC, _PaintBrushStrokeDart>(
+          'lumafix_paint_brush_stroke_u8',
+        );
+    _applyMasks = _dylib.lookupFunction<_ApplyMasksC, _ApplyMasksDart>(
+      'lumafix_apply_masks_rgba8',
+    );
+    _computeHistogram = _dylib
+        .lookupFunction<_ComputeHistogramC, _ComputeHistogramDart>(
+          'lumafix_compute_histogram_rgba8',
         );
   }
 
@@ -1087,6 +1392,404 @@ class LumaFixNativeEngine {
       calloc.free(outSessionPtr);
       calloc.free(srcBuf);
       calloc.free(srcDataPtr);
+    }
+  }
+
+  /// Transforms [rgbaBytes] according to [geometry] (rotation, straighten, flips, crop).
+  ({Uint8List bytes, int width, int height}) transformGeometryRgba8({
+    required Uint8List rgbaBytes,
+    required int width,
+    required int height,
+    required GeometryAdjustments geometry,
+    int numChannels = 4,
+  }) {
+    if (geometry.isIdentity) {
+      return (bytes: Uint8List.fromList(rgbaBytes), width: width, height: height);
+    }
+    final format = (numChannels == 3)
+        ? LumaFixPixelFormat.rgb888
+        : LumaFixPixelFormat.rgba8888;
+    final geoParams = calloc<LumaFixGeometryParameters>();
+    final outWPtr = calloc<ffi.Int32>();
+    final outHPtr = calloc<ffi.Int32>();
+    final srcBuf = calloc<LumaFixImageBuffer>();
+    final dstBuf = calloc<LumaFixImageBuffer>();
+    final srcBytes = width * height * numChannels;
+    final srcDataPtr = calloc<ffi.Uint8>(srcBytes);
+    ffi.Pointer<ffi.Uint8> dstDataPtr = ffi.Pointer.fromAddress(0);
+
+    try {
+      geoParams.ref.rotationQuarterTurns = geometry.rotationQuarterTurns;
+      geoParams.ref.rotationAngle = geometry.rotationAngle;
+      geoParams.ref.flipHorizontal = geometry.flipHorizontal ? 1 : 0;
+      geoParams.ref.flipVertical = geometry.flipVertical ? 1 : 0;
+      geoParams.ref.cropLeft = geometry.cropLeft;
+      geoParams.ref.cropTop = geometry.cropTop;
+      geoParams.ref.cropRight = geometry.cropRight;
+      geoParams.ref.cropBottom = geometry.cropBottom;
+
+      final dimSt = _computeGeometryDims(
+        width,
+        height,
+        geoParams,
+        outWPtr,
+        outHPtr,
+      );
+      if (dimSt != LumaFixStatusCode.success) {
+        throw StateError('lumafix_compute_geometry_dimensions failed: $dimSt');
+      }
+      final outW = outWPtr.value;
+      final outH = outHPtr.value;
+      final dstBytes = outW * outH * numChannels;
+      dstDataPtr = calloc<ffi.Uint8>(dstBytes);
+
+      srcDataPtr.asTypedList(srcBytes).setRange(0, srcBytes, rgbaBytes);
+      srcBuf.ref.data = srcDataPtr;
+      srcBuf.ref.width = width;
+      srcBuf.ref.height = height;
+      srcBuf.ref.strideBytes = width * numChannels;
+      srcBuf.ref.format = format;
+
+      dstBuf.ref.data = dstDataPtr;
+      dstBuf.ref.width = outW;
+      dstBuf.ref.height = outH;
+      dstBuf.ref.strideBytes = outW * numChannels;
+      dstBuf.ref.format = format;
+
+      final st = _transformGeometry(srcBuf, dstBuf, geoParams);
+      if (st != LumaFixStatusCode.success) {
+        throw StateError('lumafix_transform_geometry_rgba8 failed: $st');
+      }
+
+      final outList = Uint8List(dstBytes);
+      outList.setRange(0, dstBytes, dstDataPtr.asTypedList(dstBytes));
+      return (bytes: outList, width: outW, height: outH);
+    } finally {
+      if (dstDataPtr.address != 0) calloc.free(dstDataPtr);
+      calloc.free(srcDataPtr);
+      calloc.free(dstBuf);
+      calloc.free(srcBuf);
+      calloc.free(outHPtr);
+      calloc.free(outWPtr);
+      calloc.free(geoParams);
+    }
+  }
+
+  /// Resizes [rgbaBytes] from [srcWidth]x[srcHeight] to [dstWidth]x[dstHeight].
+  Uint8List resizeRgba8({
+    required Uint8List rgbaBytes,
+    required int srcWidth,
+    required int srcHeight,
+    required int dstWidth,
+    required int dstHeight,
+    int numChannels = 4,
+  }) {
+    final format = (numChannels == 3)
+        ? LumaFixPixelFormat.rgb888
+        : LumaFixPixelFormat.rgba8888;
+    final srcBytes = srcWidth * srcHeight * numChannels;
+    final dstBytes = dstWidth * dstHeight * numChannels;
+    final srcDataPtr = calloc<ffi.Uint8>(srcBytes);
+    final dstDataPtr = calloc<ffi.Uint8>(dstBytes);
+    final srcBuf = calloc<LumaFixImageBuffer>();
+    final dstBuf = calloc<LumaFixImageBuffer>();
+
+    try {
+      srcDataPtr.asTypedList(srcBytes).setRange(0, srcBytes, rgbaBytes);
+      srcBuf.ref.data = srcDataPtr;
+      srcBuf.ref.width = srcWidth;
+      srcBuf.ref.height = srcHeight;
+      srcBuf.ref.strideBytes = srcWidth * numChannels;
+      srcBuf.ref.format = format;
+
+      dstBuf.ref.data = dstDataPtr;
+      dstBuf.ref.width = dstWidth;
+      dstBuf.ref.height = dstHeight;
+      dstBuf.ref.strideBytes = dstWidth * numChannels;
+      dstBuf.ref.format = format;
+
+      final st = _resizeRgba8(srcBuf, dstBuf);
+      if (st != LumaFixStatusCode.success) {
+        throw StateError('lumafix_resize_rgba8 failed: $st');
+      }
+      final outList = Uint8List(dstBytes);
+      outList.setRange(0, dstBytes, dstDataPtr.asTypedList(dstBytes));
+      return outList;
+    } finally {
+      calloc.free(dstBuf);
+      calloc.free(srcBuf);
+      calloc.free(dstDataPtr);
+      calloc.free(srcDataPtr);
+    }
+  }
+
+  /// Applies portrait retouching (blemish heal, bilateral skin smooth, brighten).
+  Uint8List processPortraitRgba8({
+    required Uint8List rgbaBytes,
+    required int width,
+    required int height,
+    required PortraitAdjustments portrait,
+    bool inPlace = false,
+    int numChannels = 4,
+  }) {
+    final totalBytes = width * height * numChannels;
+    final format = (numChannels == 3)
+        ? LumaFixPixelFormat.rgb888
+        : LumaFixPixelFormat.rgba8888;
+    final dataPtr = calloc<ffi.Uint8>(totalBytes);
+    final buf = calloc<LumaFixImageBuffer>();
+    final pParams = calloc<LumaFixPortraitParameters>();
+    ffi.Pointer<LumaFixBlemishSpot> spotsPtr = ffi.Pointer.fromAddress(0);
+
+    try {
+      dataPtr.asTypedList(totalBytes).setRange(0, totalBytes, rgbaBytes);
+      buf.ref.data = dataPtr;
+      buf.ref.width = width;
+      buf.ref.height = height;
+      buf.ref.strideBytes = width * numChannels;
+      buf.ref.format = format;
+
+      pParams.ref.skinSmooth = portrait.skinSmooth;
+      pParams.ref.skinBrighten = portrait.skinBrighten;
+      pParams.ref.blemishCount = portrait.blemishes.length;
+
+      if (portrait.blemishes.isNotEmpty) {
+        spotsPtr = calloc<LumaFixBlemishSpot>(portrait.blemishes.length);
+        for (int i = 0; i < portrait.blemishes.length; i++) {
+          spotsPtr[i].x = portrait.blemishes[i].x;
+          spotsPtr[i].y = portrait.blemishes[i].y;
+          spotsPtr[i].radius = portrait.blemishes[i].radius;
+        }
+      }
+      pParams.ref.blemishes = spotsPtr;
+
+      final st = _processPortrait(buf, buf, pParams);
+      if (st != LumaFixStatusCode.success) {
+        throw StateError('lumafix_process_portrait_rgba8 failed: $st');
+      }
+
+      final view = dataPtr.asTypedList(totalBytes);
+      if (inPlace) {
+        rgbaBytes.setRange(0, totalBytes, view);
+        return rgbaBytes;
+      }
+      final outList = Uint8List(totalBytes);
+      outList.setRange(0, totalBytes, view);
+      return outList;
+    } finally {
+      if (spotsPtr.address != 0) calloc.free(spotsPtr);
+      calloc.free(pParams);
+      calloc.free(buf);
+      calloc.free(dataPtr);
+    }
+  }
+
+  /// Paints a brush/erase stroke segment into an 8-bit grayscale mask [buffer] in-place.
+  void paintBrushStrokeU8({
+    required Uint8List buffer,
+    required int width,
+    required int height,
+    required double x0,
+    required double y0,
+    required double x1,
+    required double y1,
+    required double radius,
+    required double hardness,
+    required double opacity,
+    required bool isErase,
+  }) {
+    final total = width * height;
+    final ptr = calloc<ffi.Uint8>(total);
+    try {
+      ptr.asTypedList(total).setRange(0, total, buffer);
+      final st = _paintBrushStroke(
+        ptr,
+        width,
+        height,
+        x0,
+        y0,
+        x1,
+        y1,
+        radius,
+        hardness,
+        opacity,
+        isErase ? 1 : 0,
+      );
+      if (st != LumaFixStatusCode.success) {
+        throw StateError('lumafix_paint_brush_stroke_u8 failed: $st');
+      }
+      buffer.setRange(0, total, ptr.asTypedList(total));
+    } finally {
+      calloc.free(ptr);
+    }
+  }
+
+  /// Applies selective masks (brush, subject, linear, radial) and optional rubylith overlay.
+  Uint8List applyMasksRgba8({
+    required Uint8List rgbaBytes,
+    required int width,
+    required int height,
+    required List<SelectiveMask> masks,
+    bool showOverlay = false,
+    bool inPlace = false,
+    int numChannels = 4,
+  }) {
+    if (masks.isEmpty) {
+      return inPlace ? rgbaBytes : Uint8List.fromList(rgbaBytes);
+    }
+
+    final totalBytes = width * height * numChannels;
+    final format = (numChannels == 3)
+        ? LumaFixPixelFormat.rgb888
+        : LumaFixPixelFormat.rgba8888;
+    final dataPtr = calloc<ffi.Uint8>(totalBytes);
+    final buf = calloc<LumaFixImageBuffer>();
+    final maskDescs = calloc<LumaFixMaskDescriptor>(masks.length);
+    final allocatedMaskBuffers = <ffi.Pointer<ffi.Uint8>>[];
+
+    try {
+      dataPtr.asTypedList(totalBytes).setRange(0, totalBytes, rgbaBytes);
+      buf.ref.data = dataPtr;
+      buf.ref.width = width;
+      buf.ref.height = height;
+      buf.ref.strideBytes = width * numChannels;
+      buf.ref.format = format;
+
+      for (int i = 0; i < masks.length; i++) {
+        final m = masks[i];
+        maskDescs[i].type = m.type.index;
+        maskDescs[i].inverted = m.inverted ? 1 : 0;
+        maskDescs[i].isVisible = m.isVisible ? 1 : 0;
+        maskDescs[i].opacity = m.opacity;
+        maskDescs[i].density = m.density;
+
+        if (m.maskBytes != null &&
+            m.maskBytes!.isNotEmpty &&
+            m.maskWidth != null &&
+            m.maskHeight != null) {
+          final mPtr = calloc<ffi.Uint8>(m.maskBytes!.length);
+          mPtr.asTypedList(m.maskBytes!.length).setRange(0, m.maskBytes!.length, m.maskBytes!);
+          allocatedMaskBuffers.add(mPtr);
+          maskDescs[i].maskBytes = mPtr;
+          maskDescs[i].maskWidth = m.maskWidth!;
+          maskDescs[i].maskHeight = m.maskHeight!;
+        } else {
+          maskDescs[i].maskBytes = ffi.Pointer.fromAddress(0);
+          maskDescs[i].maskWidth = 0;
+          maskDescs[i].maskHeight = 0;
+        }
+
+        maskDescs[i].linearStartX = m.linearData.startX;
+        maskDescs[i].linearStartY = m.linearData.startY;
+        maskDescs[i].linearEndX = m.linearData.endX;
+        maskDescs[i].linearEndY = m.linearData.endY;
+
+        maskDescs[i].radialCenterX = m.radialData.centerX;
+        maskDescs[i].radialCenterY = m.radialData.centerY;
+        maskDescs[i].radialRadiusX = m.radialData.radiusX;
+        maskDescs[i].radialRadiusY = m.radialData.radiusY;
+        maskDescs[i].radialFeather = m.radialData.feather;
+
+        final adj = m.adjustments;
+        maskDescs[i].adjustments.exposure = adj.exposure;
+        maskDescs[i].adjustments.brightness = adj.brightness;
+        maskDescs[i].adjustments.contrast = adj.contrast;
+        maskDescs[i].adjustments.highlights = adj.highlights;
+        maskDescs[i].adjustments.shadows = adj.shadows;
+        maskDescs[i].adjustments.whites = adj.whites;
+        maskDescs[i].adjustments.blacks = adj.blacks;
+        maskDescs[i].adjustments.warmth = adj.warmth;
+        maskDescs[i].adjustments.tint = adj.tint;
+        maskDescs[i].adjustments.saturation = adj.saturation;
+        maskDescs[i].adjustments.vibrance = adj.vibrance;
+        maskDescs[i].adjustments.clarity = adj.clarity;
+        maskDescs[i].adjustments.texture = adj.texture;
+        maskDescs[i].adjustments.dehaze = adj.dehaze;
+
+        _copyHslBand(maskDescs[i].adjustments.hsl.red, adj.hsl.red);
+        _copyHslBand(maskDescs[i].adjustments.hsl.orange, adj.hsl.orange);
+        _copyHslBand(maskDescs[i].adjustments.hsl.yellow, adj.hsl.yellow);
+        _copyHslBand(maskDescs[i].adjustments.hsl.green, adj.hsl.green);
+        _copyHslBand(maskDescs[i].adjustments.hsl.aqua, adj.hsl.aqua);
+        _copyHslBand(maskDescs[i].adjustments.hsl.blue, adj.hsl.blue);
+        _copyHslBand(maskDescs[i].adjustments.hsl.purple, adj.hsl.purple);
+        _copyHslBand(maskDescs[i].adjustments.hsl.magenta, adj.hsl.magenta);
+      }
+
+      final st = _applyMasks(
+        buf,
+        buf,
+        maskDescs,
+        masks.length,
+        showOverlay ? 1 : 0,
+      );
+      if (st != LumaFixStatusCode.success) {
+        throw StateError('lumafix_apply_masks_rgba8 failed: $st');
+      }
+
+      final view = dataPtr.asTypedList(totalBytes);
+      if (inPlace) {
+        rgbaBytes.setRange(0, totalBytes, view);
+        return rgbaBytes;
+      }
+      final outList = Uint8List(totalBytes);
+      outList.setRange(0, totalBytes, view);
+      return outList;
+    } finally {
+      for (final ptr in allocatedMaskBuffers) {
+        calloc.free(ptr);
+      }
+      calloc.free(maskDescs);
+      calloc.free(buf);
+      calloc.free(dataPtr);
+    }
+  }
+
+  /// Computes 256-bin R, G, B, and Luminance histograms natively.
+  ({Uint32List r, Uint32List g, Uint32List b, Uint32List luma})
+  computeHistogramRgba8({
+    required Uint8List rgbaBytes,
+    required int width,
+    required int height,
+    int numChannels = 4,
+  }) {
+    final totalBytes = width * height * numChannels;
+    final format = (numChannels == 3)
+        ? LumaFixPixelFormat.rgb888
+        : LumaFixPixelFormat.rgba8888;
+    final dataPtr = calloc<ffi.Uint8>(totalBytes);
+    final buf = calloc<LumaFixImageBuffer>();
+    final rPtr = calloc<ffi.Uint32>(256);
+    final gPtr = calloc<ffi.Uint32>(256);
+    final bPtr = calloc<ffi.Uint32>(256);
+    final lPtr = calloc<ffi.Uint32>(256);
+
+    try {
+      dataPtr.asTypedList(totalBytes).setRange(0, totalBytes, rgbaBytes);
+      buf.ref.data = dataPtr;
+      buf.ref.width = width;
+      buf.ref.height = height;
+      buf.ref.strideBytes = width * numChannels;
+      buf.ref.format = format;
+
+      final st = _computeHistogram(buf, rPtr, gPtr, bPtr, lPtr);
+      if (st != LumaFixStatusCode.success) {
+        throw StateError('lumafix_compute_histogram_rgba8 failed: $st');
+      }
+
+      return (
+        r: Uint32List.fromList(rPtr.asTypedList(256)),
+        g: Uint32List.fromList(gPtr.asTypedList(256)),
+        b: Uint32List.fromList(bPtr.asTypedList(256)),
+        luma: Uint32List.fromList(lPtr.asTypedList(256)),
+      );
+    } finally {
+      calloc.free(lPtr);
+      calloc.free(bPtr);
+      calloc.free(gPtr);
+      calloc.free(rPtr);
+      calloc.free(buf);
+      calloc.free(dataPtr);
     }
   }
 

@@ -401,6 +401,135 @@ LUMAFIX_API LumaFixStatus lumafix_session_cancel(
  */
 LUMAFIX_API void lumafix_session_destroy(LumaFixSession* session);
 
+/* ============================================================================
+ * Stage D: Geometry, Portrait, Selective Masks & Histogram C ABI
+ * ============================================================================ */
+
+typedef struct LumaFixGeometryParameters {
+    int32_t rotation_quarter_turns; /* 0, 1, 2, 3 */
+    float rotation_angle;           /* Continuous straighten angle in degrees */
+    int32_t flip_horizontal;        /* 0 or 1 */
+    int32_t flip_vertical;          /* 0 or 1 */
+    float crop_left;                /* Normalized [0.0 .. 1.0] */
+    float crop_top;                 /* Normalized [0.0 .. 1.0] */
+    float crop_right;               /* Normalized [0.0 .. 1.0] */
+    float crop_bottom;              /* Normalized [0.0 .. 1.0] */
+} LumaFixGeometryParameters;
+
+LUMAFIX_API LumaFixStatus lumafix_compute_geometry_dimensions(
+    int32_t src_width,
+    int32_t src_height,
+    const LumaFixGeometryParameters* params,
+    int32_t* out_width,
+    int32_t* out_height
+);
+
+LUMAFIX_API LumaFixStatus lumafix_transform_geometry_rgba8(
+    const LumaFixImageBuffer* src,
+    LumaFixImageBuffer* dst,
+    const LumaFixGeometryParameters* params
+);
+
+LUMAFIX_API LumaFixStatus lumafix_resize_rgba8(
+    const LumaFixImageBuffer* src,
+    LumaFixImageBuffer* dst
+);
+
+typedef struct LumaFixBlemishSpot {
+    float x;      /* Normalized [0.0 .. 1.0] */
+    float y;      /* Normalized [0.0 .. 1.0] */
+    float radius; /* Normalized to image width */
+} LumaFixBlemishSpot;
+
+typedef struct LumaFixPortraitParameters {
+    float skin_smooth;   /* 0.0 .. 100.0 */
+    float skin_brighten; /* -50.0 .. 50.0 */
+    const LumaFixBlemishSpot* blemishes;
+    int32_t blemish_count;
+} LumaFixPortraitParameters;
+
+LUMAFIX_API LumaFixStatus lumafix_process_portrait_rgba8(
+    const LumaFixImageBuffer* src,
+    LumaFixImageBuffer* dst,
+    const LumaFixPortraitParameters* params
+);
+
+typedef struct LumaFixMaskToneParameters {
+    float exposure;
+    float brightness;
+    float contrast;
+    float highlights;
+    float shadows;
+    float whites;
+    float blacks;
+    float warmth;
+    float tint;
+    float saturation;
+    float vibrance;
+    float clarity;
+    float texture;
+    float dehaze;
+    LumaFixHslParameters hsl;
+} LumaFixMaskToneParameters;
+
+typedef enum LumaFixMaskType {
+    LUMAFIX_MASK_BRUSH = 0,
+    LUMAFIX_MASK_SUBJECT = 1,
+    LUMAFIX_MASK_LINEAR_GRADIENT = 2,
+    LUMAFIX_MASK_RADIAL_GRADIENT = 3,
+} LumaFixMaskType;
+
+typedef struct LumaFixMaskDescriptor {
+    int32_t type;        /* LumaFixMaskType */
+    int32_t inverted;    /* 0 or 1 */
+    int32_t is_visible;  /* 0 or 1 */
+    float opacity;       /* 0.0 .. 1.0 */
+    float density;       /* 0.0 .. 1.0 */
+    const uint8_t* mask_bytes; /* Optional 8-bit raster alpha buffer */
+    int32_t mask_width;
+    int32_t mask_height;
+    float linear_start_x;
+    float linear_start_y;
+    float linear_end_x;
+    float linear_end_y;
+    float radial_center_x;
+    float radial_center_y;
+    float radial_radius_x;
+    float radial_radius_y;
+    float radial_feather;
+    LumaFixMaskToneParameters adjustments;
+} LumaFixMaskDescriptor;
+
+LUMAFIX_API LumaFixStatus lumafix_paint_brush_stroke_u8(
+    uint8_t* buffer,
+    int32_t width,
+    int32_t height,
+    float x0,
+    float y0,
+    float x1,
+    float y1,
+    float radius,
+    float hardness,
+    float opacity,
+    int32_t is_erase
+);
+
+LUMAFIX_API LumaFixStatus lumafix_apply_masks_rgba8(
+    const LumaFixImageBuffer* src,
+    LumaFixImageBuffer* dst,
+    const LumaFixMaskDescriptor* masks,
+    int32_t mask_count,
+    int32_t show_overlay
+);
+
+LUMAFIX_API LumaFixStatus lumafix_compute_histogram_rgba8(
+    const LumaFixImageBuffer* src,
+    uint32_t* out_r256,
+    uint32_t* out_g256,
+    uint32_t* out_b256,
+    uint32_t* out_luma256
+);
+
 #ifdef __cplusplus
 }
 #endif

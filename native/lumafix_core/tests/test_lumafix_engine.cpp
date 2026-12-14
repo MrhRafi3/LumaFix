@@ -1174,6 +1174,112 @@ static bool test_session_cancellation_and_concurrency() {
     return true;
 }
 
+static bool test_geometry_and_resize() {
+    const int32_t w = 20, h = 10;
+    std::vector<uint8_t> src_mem(static_cast<size_t>(w * h * 4), 0);
+    // Mark top-left pixel red, bottom-right pixel blue
+    src_mem[0] = 255; src_mem[3] = 255;
+    const size_t br = static_cast<size_t>((h - 1) * w + (w - 1)) * 4;
+    src_mem[br + 2] = 255; src_mem[br + 3] = 200;
+
+    LumaFixImageBuffer src = make_test_buffer(src_mem.data(), w, h, w * 4);
+
+    // 90 deg CW rotation -> 10x20
+    LumaFixGeometryParameters gp{};
+    gp.rotation_quarter_turns = 1;
+    gp.crop_right = 1.0f;
+    gp.crop_bottom = 1.0f;
+
+    int32_t ow = 0, oh = 0;
+    TEST_ASSERT(lumafix_compute_geometry_dimensions(w, h, &gp, &ow, &oh) == LUMAFIX_SUCCESS, "Dims must succeed");
+    TEST_ASSERT(ow == 10 && oh == 20, "90 deg rotation swaps 20x10 -> 10x20");
+
+    std::vector<uint8_t> rot_mem(static_cast<size_t>(ow * oh * 4), 0);
+    LumaFixImageBuffer rot = make_test_buffer(rot_mem.data(), ow, oh, ow * 4);
+    TEST_ASSERT(lumafix_transform_geometry_rgba8(&src, &rot, &gp) == LUMAFIX_SUCCESS, "Transform must succeed");
+    // Top-left (0,0) rotated 90 deg CW moves to top-right (ow-1, 0)
+    TEST_ASSERT(rot_mem[(ow - 1) * 4] == 255, "Top-left must map to top-right on 90 CW");
+
+    // Continuous straighten + crop
+    LumaFixGeometryParameters gp2{};
+    gp2.rotation_angle = 5.0f;
+    gp2.crop_left = 0.1f;
+    gp2.crop_top = 0.1f;
+    gp2.crop_right = 0.9f;
+    gp2.crop_bottom = 0.9f;
+    TEST_ASSERT(lumafix_compute_geometry_dimensions(w, h, &gp2, &ow, &oh) == LUMAFIX_SUCCESS, "Continuous dims must succeed");
+    TEST_ASSERT(ow > 0 && oh > 0, "Cropped rotated dims must be positive");
+    std::vector<uint8_t> rot2_mem(static_cast<size_t>(ow * oh * 4), 0);
+    LumaFixImageBuffer rot2 = make_test_buffer(rot2_mem.data(), ow, oh, ow * 4);
+    TEST_ASSERT(lumafix_transform_geometry_rgba8(&src, &rot2, &gp2) == LUMAFIX_SUCCESS, "Continuous transform must succeed");
+
+    // Resize 20x10 -> 40x20
+    std::vector<uint8_t> rsz_mem(40 * 20 * 4, 0);
+    LumaFixImageBuffer rsz = make_test_buffer(rsz_mem.data(), 40, 20, 40 * 4);
+    TEST_ASSERT(lumafix_resize_rgba8(&src, &rsz) == LUMAFIX_SUCCESS, "Resize must succeed");
+    TEST_ASSERT(rsz_mem[0] == 255 && rsz_mem[3] == 255, "Resize preserves corner pixel");
+    return true;
+}
+
+static bool test_portrait_and_masks_and_histogram() {
+    const int32_t w = 32, h = 32;
+    std::vector<uint8_t> src_mem(static_cast<size_t>(w * h * 4), 0);
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const size_t idx = static_cast<size_t>((y * w + x) * 4);
+            // Skin-like tone with slight checkerboard noise
+            src_mem[idx + 0] = static_cast<uint8_t>(210 + ((x + y) % 2) * 10);
+            src_mem[idx + 1] = 150;
+            src_mem[idx + 2] = 120;
+            src_mem[idx + 3] = 255;
+        }
+    }
+    LumaFixImageBuffer src = make_test_buffer(src_mem.data(), w, h, w * 4);
+    std::vector<uint8_t> dst_mem(src_mem.size(), 0);
+    LumaFixImageBuffer dst = make_test_buffer(dst_mem.data(), w, h, w * 4);
+
+    // Portrait smooth + brighten + blemish
+    LumaFixBlemishSpot spot{0.5f, 0.5f, 0.1f};
+    LumaFixPortraitParameters pp{80.0f, 20.0f, &spot, 1};
+    TEST_ASSERT(lumafix_process_portrait_rgba8(&src, &dst, &pp) == LUMAFIX_SUCCESS, "Portrait must succeed");
+    TEST_ASSERT(dst_mem[3] == 255, "Portrait preserves alpha");
+
+    // Brush paint + linear mask
+    std::vector<uint8_t> brush_buf(static_cast<size_t>(w * h), 0);
+    TEST_ASSERT(lumafix_paint_brush_stroke_u8(brush_buf.data(), w, h, 8.0f, 8.0f, 24.0f, 8.0f, 4.0f, 0.5f, 1.0f, 0) == LUMAFIX_SUCCESS,
+                "Brush stroke paint must succeed");
+    TEST_ASSERT(brush_buf[8 * w + 16] > 200, "Center of brush stroke must have high alpha");
+    TEST_ASSERT(brush_buf[31 * w + 31] == 0, "Outside brush stroke must remain 0");
+
+    LumaFixMaskDescriptor md{};
+    md.type = LUMAFIX_MASK_BRUSH;
+    md.is_visible = 1;
+    md.opacity = 1.0f;
+    md.density = 1.0f;
+    md.mask_bytes = brush_buf.data();
+    md.mask_width = w;
+    md.mask_height = h;
+    md.adjustments.exposure = 50.0f;
+
+    std::vector<uint8_t> mask_out_mem = src_mem;
+    LumaFixImageBuffer mask_out = make_test_buffer(mask_out_mem.data(), w, h, w * 4);
+    TEST_ASSERT(lumafix_apply_masks_rgba8(&mask_out, &mask_out, &md, 1, 0) == LUMAFIX_SUCCESS,
+                "Mask apply must succeed");
+    TEST_ASSERT(mask_out_mem[(8 * w + 16) * 4] > src_mem[(8 * w + 16) * 4],
+                "Masked region must be brightened");
+    TEST_ASSERT(mask_out_mem[(31 * w + 31) * 4] == src_mem[(31 * w + 31) * 4],
+                "Unmasked region must remain untouched");
+
+    // Histogram
+    uint32_t hr[256], hg[256], hb[256], hl[256];
+    TEST_ASSERT(lumafix_compute_histogram_rgba8(&src, hr, hg, hb, hl) == LUMAFIX_SUCCESS,
+                "Histogram must succeed");
+    uint32_t total = 0;
+    for (int i = 0; i < 256; ++i) total += hl[i];
+    TEST_ASSERT(total == static_cast<uint32_t>(w * h), "Histogram bin sum must equal pixel count");
+    return true;
+}
+
 int main() {
     printf("========================================\n");
     printf("LumaFix Core Native Unit Test Suite\n");
@@ -1212,6 +1318,8 @@ int main() {
     RUN_TEST(test_large_image_12mp);
     RUN_TEST(test_session_lifecycle_and_safety);
     RUN_TEST(test_session_cancellation_and_concurrency);
+    RUN_TEST(test_geometry_and_resize);
+    RUN_TEST(test_portrait_and_masks_and_histogram);
 
     printf("========================================\n");
     printf("Result: %d / %d tests passed\n", g_tests_passed, g_tests_run);

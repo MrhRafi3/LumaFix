@@ -181,18 +181,17 @@ void main() {
     );
 
     test(
-      'Seamlessly falls back to Dart pipeline when adjustments are unsupported natively',
+      'Seamlessly falls back to Dart pipeline when raw RGBA buffer is absent',
       () async {
-        // State includes bloom (+20.0), which is unsupported natively and uses Dart fallback
-        final unsupportedState = EditState.identity().copyWith(
+        final state = EditState.identity().copyWith(
           tune: const TuneAdjustments(exposure: 15.0),
           effects: const EffectsAdjustments(bloom: 20.0),
         );
 
         final frame = await ImagePipeline.renderPreviewFrame(
           previewBase: testImage,
-          rawPreviewRgba8: rawRgbaBytes,
-          state: unsupportedState,
+          rawPreviewRgba8: null,
+          state: state,
         );
 
         expect(frame.isNative, isFalse);
@@ -235,19 +234,22 @@ void main() {
         expect(frame.uiImage, isNotNull);
         frame.dispose();
 
-        // Incompatible adjustment (bloom/chromatic aberration) should throw UnsupportedError instead of falling back to Dart
-        final incompatibleState = EditState.identity().copyWith(
-          effects: const EffectsAdjustments(bloom: 25.0),
+        // Stage D: Bloom and Chromatic Aberration are now natively supported
+        final extendedState = EditState.identity().copyWith(
+          effects: const EffectsAdjustments(
+            bloom: 25.0,
+            chromaticAberration: 15.0,
+          ),
         );
 
-        expect(
-          () => ImagePipeline.renderPreviewFrame(
-            previewBase: testImage,
-            rawPreviewRgba8: rawRgbaBytes,
-            state: incompatibleState,
-          ),
-          throwsUnsupportedError,
+        final extFrame = await ImagePipeline.renderPreviewFrame(
+          previewBase: testImage,
+          rawPreviewRgba8: rawRgbaBytes,
+          state: extendedState,
         );
+        expect(extFrame.isNative, isTrue);
+        expect(extFrame.uiImage, isNotNull);
+        extFrame.dispose();
       },
     );
 
@@ -705,9 +707,10 @@ void main() {
     );
 
     test(
-      'Phase 6: Bloom, Chromatic Aberration, Geometry, and Portrait correctly route to Dart fallback',
+      'Stage D: Bloom, Chromatic Aberration, Geometry, and Portrait execute natively when available',
       () async {
-        final fallbackStates = [
+        if (!LumaFixNativeEngine.isAvailable) return;
+        final extendedStates = [
           // 1. Bloom
           EditState.identity().copyWith(
             effects: const EffectsAdjustments(bloom: 25.0),
@@ -726,12 +729,12 @@ void main() {
           ),
         ];
 
-        for (int i = 0; i < fallbackStates.length; i++) {
-          final state = fallbackStates[i];
+        for (int i = 0; i < extendedStates.length; i++) {
+          final state = extendedStates[i];
           expect(
             ImagePipeline.isNativeCompatible(state),
-            isFalse,
-            reason: 'Fallback state $i must report native incompatible',
+            isTrue,
+            reason: 'Stage D state $i must report native compatible',
           );
 
           final frame = await ImagePipeline.renderPreviewFrame(
@@ -742,10 +745,10 @@ void main() {
 
           expect(
             frame.isNative,
-            isFalse,
-            reason: 'Fallback frame $i must render via Dart fallback',
+            isTrue,
+            reason: 'Stage D frame $i must render via Native C++',
           );
-          expect(frame.jpegBytes, isNotNull);
+          expect(frame.uiImage, isNotNull);
           frame.dispose();
         }
       },

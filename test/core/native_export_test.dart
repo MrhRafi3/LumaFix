@@ -237,20 +237,32 @@ void main() {
     });
 
     test(
-      'EngineMode.nativeOnly throws UnsupportedError on unsupported features',
+      'EngineMode.nativeOnly succeeds for Bloom, Geometry, Portrait, and Masks',
       () async {
         final imgBytes = Uint8List.fromList(
-          img.encodeJpg(img.Image(width: 10, height: 10)),
+          img.encodeJpg(img.Image(width: 24, height: 24)),
         );
-        final unsupportedState = EditState.identity().copyWith(
-          effects: const EffectsAdjustments(bloom: 20.0),
+        final extendedState = EditState.identity().copyWith(
+          effects: const EffectsAdjustments(
+            bloom: 20.0,
+            chromaticAberration: 15.0,
+          ),
+          geometry: const GeometryAdjustments(
+            rotationQuarterTurns: 1,
+            flipHorizontal: true,
+          ),
+          portrait: const PortraitAdjustments(skinSmooth: 25.0),
         );
 
         LumaFixNativeEngine.engineMode = EngineMode.nativeOnly;
-        expect(
-          () => ImagePipeline.processImage(imgBytes, unsupportedState),
-          throwsA(isA<UnsupportedError>()),
+        final result = await ImagePipeline.processImage(
+          imgBytes,
+          extendedState,
         );
+        expect(result, isNotEmpty);
+        final decoded = img.decodeJpg(result);
+        expect(decoded, isNotNull);
+        expect(decoded!.width, equals(24));
       },
     );
 

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 import '../models/mask_model.dart';
+import '../native_engine/lumafix_ffi.dart';
 import 'filter_kernels.dart';
 
 /// Engine responsible for calculating and rendering selective masks
@@ -28,6 +29,27 @@ class MaskEngine {
     required bool isErase,
   }) {
     if (width <= 0 || height <= 0 || radius <= 0 || opacity <= 0) return;
+
+    if (LumaFixNativeEngine.isAvailable) {
+      try {
+        LumaFixNativeEngine.instance?.paintBrushStrokeU8(
+          buffer: buffer,
+          width: width,
+          height: height,
+          x0: x0,
+          y0: y0,
+          x1: x1,
+          y1: y1,
+          radius: radius,
+          hardness: hardness,
+          opacity: opacity,
+          isErase: isErase,
+        );
+        return;
+      } catch (_) {
+        // Fall through to pure Dart fallback
+      }
+    }
 
     final rPx = radius;
     final minX = math.max(0, (math.min(x0, x1) - rPx - 1).floor());

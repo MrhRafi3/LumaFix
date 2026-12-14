@@ -1,8 +1,12 @@
 #include "lumafix_engine.h"
 #include "lumafix_vision.h"
+#include "analysis/histogram.h"
 #include "color/skin_detect.h"
 #include "core/thread_pool.h"
+#include "geometry/geometry_ops.h"
+#include "masks/mask_ops.h"
 #include "pipeline/pipeline_executor.h"
+#include "portrait/portrait_ops.h"
 
 #include <atomic>
 #include <cmath>
@@ -416,4 +420,103 @@ void lumafix_session_destroy(LumaFixSession* session) {
         std::lock_guard<std::mutex> lock(session->render_mutex);
     }
     delete session;
+}
+
+LumaFixStatus lumafix_compute_geometry_dimensions(
+    int32_t src_width,
+    int32_t src_height,
+    const LumaFixGeometryParameters* params,
+    int32_t* out_width,
+    int32_t* out_height
+) {
+    try {
+        return lumafix::compute_geometry_dimensions(src_width, src_height, params, out_width, out_height);
+    } catch (...) {
+        return LUMAFIX_ERROR_UNKNOWN;
+    }
+}
+
+LumaFixStatus lumafix_transform_geometry_rgba8(
+    const LumaFixImageBuffer* src,
+    LumaFixImageBuffer* dst,
+    const LumaFixGeometryParameters* params
+) {
+    try {
+        return lumafix::transform_geometry_rgba8(src, dst, params);
+    } catch (...) {
+        return LUMAFIX_ERROR_UNKNOWN;
+    }
+}
+
+LumaFixStatus lumafix_resize_rgba8(
+    const LumaFixImageBuffer* src,
+    LumaFixImageBuffer* dst
+) {
+    try {
+        return lumafix::resize_rgba8(src, dst);
+    } catch (...) {
+        return LUMAFIX_ERROR_UNKNOWN;
+    }
+}
+
+LumaFixStatus lumafix_process_portrait_rgba8(
+    const LumaFixImageBuffer* src,
+    LumaFixImageBuffer* dst,
+    const LumaFixPortraitParameters* params
+) {
+    try {
+        return lumafix::process_portrait_rgba8(src, dst, params);
+    } catch (...) {
+        return LUMAFIX_ERROR_UNKNOWN;
+    }
+}
+
+LumaFixStatus lumafix_paint_brush_stroke_u8(
+    uint8_t* buffer,
+    int32_t width,
+    int32_t height,
+    float x0,
+    float y0,
+    float x1,
+    float y1,
+    float radius,
+    float hardness,
+    float opacity,
+    int32_t is_erase
+) {
+    try {
+        return lumafix::paint_brush_stroke_u8(
+            buffer, width, height, x0, y0, x1, y1, radius, hardness, opacity, is_erase
+        );
+    } catch (...) {
+        return LUMAFIX_ERROR_UNKNOWN;
+    }
+}
+
+LumaFixStatus lumafix_apply_masks_rgba8(
+    const LumaFixImageBuffer* src,
+    LumaFixImageBuffer* dst,
+    const LumaFixMaskDescriptor* masks,
+    int32_t mask_count,
+    int32_t show_overlay
+) {
+    try {
+        return lumafix::apply_masks_rgba8(src, dst, masks, mask_count, show_overlay);
+    } catch (...) {
+        return LUMAFIX_ERROR_UNKNOWN;
+    }
+}
+
+LumaFixStatus lumafix_compute_histogram_rgba8(
+    const LumaFixImageBuffer* src,
+    uint32_t* out_r256,
+    uint32_t* out_g256,
+    uint32_t* out_b256,
+    uint32_t* out_luma256
+) {
+    try {
+        return lumafix::compute_histogram_rgba8(src, out_r256, out_g256, out_b256, out_luma256);
+    } catch (...) {
+        return LUMAFIX_ERROR_UNKNOWN;
+    }
 }

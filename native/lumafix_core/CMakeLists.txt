@@ -17,6 +17,10 @@ set(LUMAFIX_SOURCES
     src/color/tone_lut.cpp
     src/color/hsl_mixer.cpp
     src/filters/effects_kernels.cpp
+    src/geometry/geometry_ops.cpp
+    src/portrait/portrait_ops.cpp
+    src/masks/mask_ops.cpp
+    src/analysis/histogram.cpp
     src/pipeline/pipeline_executor.cpp
 )
 

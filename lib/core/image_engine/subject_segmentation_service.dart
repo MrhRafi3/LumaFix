@@ -47,16 +47,9 @@ class SubjectSegmentationService {
       try {
         final engine = LumaFixNativeEngine.instance;
         if (engine != null) {
-          final totalPixels = image.width * image.height;
-          final rgbaBytes = Uint8List(totalPixels * 4);
-          var idx = 0;
-          for (final pixel in image) {
-            rgbaBytes[idx] = pixel.r.toInt();
-            rgbaBytes[idx + 1] = pixel.g.toInt();
-            rgbaBytes[idx + 2] = pixel.b.toInt();
-            rgbaBytes[idx + 3] = pixel.a.toInt();
-            idx += 4;
-          }
+          final rgbaBytes = (image.numChannels == 4)
+              ? image.toUint8List()
+              : image.convert(numChannels: 4).toUint8List();
 
           final maskBytes = engine.segmentPersonRgba8(
             rgbaBytes: rgbaBytes,
