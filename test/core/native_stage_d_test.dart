@@ -244,4 +244,194 @@ void main() {
       expect(decoded.height, greaterThan(0));
     });
   });
+
+  group('Legacy Vector-Only Brush Mask Compatibility & Fallback', () {
+    test('1. Null maskBytes + nonempty brushPoints routes to Dart fallback and applies adjustment', () async {
+      const w = 32, h = 32;
+      final testImg = img.Image(width: w, height: h);
+      for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+          testImg.setPixelRgba(x, y, 100, 100, 100, 255);
+        }
+      }
+      final srcPng = Uint8List.fromList(img.encodePng(testImg));
+      final rawRgba = testImg.convert(numChannels: 4).toUint8List();
+
+      final legacyState = EditState.identity().copyWith(
+        masks: [
+          const SelectiveMask(
+            id: 'legacy_brush',
+            name: 'Legacy Brush',
+            type: MaskType.brush,
+            maskBytes: null,
+            brushPoints: [MaskPoint(x: 0.5, y: 0.5, radius: 0.25, feather: 0.2)],
+            adjustments: MaskToneAdjustments(exposure: 40.0),
+          ),
+        ],
+      );
+
+      expect(ImagePipeline.hasLegacyVectorBrushMask(legacyState), isTrue);
+      expect(ImagePipeline.isNativeCompatible(legacyState), isFalse);
+
+      // Preview routes to Dart fallback
+      final frame = await ImagePipeline.renderPreviewFrame(
+        previewBase: testImg,
+        rawPreviewRgba8: rawRgba,
+        state: legacyState,
+      );
+      expect(frame.isNative, isFalse);
+      expect(frame.jpegBytes, isNotNull);
+      frame.dispose();
+
+      // Export routes to Dart fallback and actually brightens the center pixel
+      final exported = await ImagePipeline.processImage(
+        srcPng,
+        legacyState,
+        outputPng: true,
+      );
+      final outImg = img.decodePng(exported)!;
+      expect(outImg.getPixel(16, 16).r, greaterThan(110));
+      expect(outImg.getPixel(0, 0).r, equals(100));
+    });
+
+    test('2. Valid raster brush mask is native compatible and executes natively', () async {
+      const w = 32, h = 32;
+      final testImg = img.Image(width: w, height: h);
+      for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+          testImg.setPixelRgba(x, y, 100, 100, 100, 255);
+        }
+      }
+      final rawRgba = testImg.convert(numChannels: 4).toUint8List();
+      final brushBuf = Uint8List(w * h);
+      MaskEngine.paintStrokeIntoBuffer(
+        buffer: brushBuf,
+        width: w,
+        height: h,
+        x0: 8,
+        y0: 16,
+        x1: 24,
+        y1: 16,
+        radius: 5,
+        hardness: 0.5,
+        opacity: 1.0,
+        isErase: false,
+      );
+
+      final rasterState = EditState.identity().copyWith(
+        masks: [
+          SelectiveMask(
+            id: 'raster_brush',
+            name: 'Raster Brush',
+            type: MaskType.brush,
+            maskBytes: brushBuf,
+            maskWidth: w,
+            maskHeight: h,
+            adjustments: const MaskToneAdjustments(exposure: 30.0),
+          ),
+        ],
+      );
+
+      expect(ImagePipeline.hasLegacyVectorBrushMask(rasterState), isFalse);
+      expect(ImagePipeline.isNativeCompatible(rasterState), isTrue);
+
+      final frame = await ImagePipeline.renderPreviewFrame(
+        previewBase: testImg,
+        rawPreviewRgba8: rawRgba,
+        state: rasterState,
+      );
+      expect(frame.isNative, isTrue);
+      expect(frame.uiImage, isNotNull);
+      frame.dispose();
+    });
+
+    test('3. Empty brush mask (null maskBytes, empty brushPoints) stays native and preserves pixels', () {
+      final emptyBrushState = EditState.identity().copyWith(
+        masks: [
+          const SelectiveMask(
+            id: 'empty_brush',
+            name: 'Empty Brush',
+            type: MaskType.brush,
+            maskBytes: null,
+            brushPoints: [],
+            adjustments: MaskToneAdjustments(exposure: 30.0),
+          ),
+        ],
+      );
+
+      expect(ImagePipeline.hasLegacyVectorBrushMask(emptyBrushState), isFalse);
+      expect(ImagePipeline.isNativeCompatible(emptyBrushState), isTrue);
+
+      final raw = Uint8List(16 * 16 * 4)..fillRange(0, 16 * 16 * 4, 120);
+      final out = engine.applyMasksRgba8(
+        rgbaBytes: raw,
+        width: 16,
+        height: 16,
+        masks: emptyBrushState.masks,
+      );
+      expect(out, equals(raw));
+    });
+
+    test('4 & 5. Mixed mask configurations select native vs Dart fallback accurately', () async {
+      const w = 24, h = 24;
+      final testImg = img.Image(width: w, height: h);
+      for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+          testImg.setPixelRgba(x, y, 100, 110, 120, 255);
+        }
+      }
+      final rawRgba = testImg.convert(numChannels: 4).toUint8List();
+      final rasterBuf = Uint8List(w * h)..fillRange(0, w * h, 200);
+
+      final mixedNativeState = EditState.identity().copyWith(
+        masks: [
+          SelectiveMask(
+            id: 'r1',
+            name: 'Raster',
+            type: MaskType.brush,
+            maskBytes: rasterBuf,
+            maskWidth: w,
+            maskHeight: h,
+            adjustments: const MaskToneAdjustments(exposure: 10.0),
+          ),
+          const SelectiveMask(
+            id: 'g1',
+            name: 'Radial',
+            type: MaskType.radialGradient,
+            adjustments: MaskToneAdjustments(contrast: 15.0),
+          ),
+        ],
+      );
+      expect(ImagePipeline.isNativeCompatible(mixedNativeState), isTrue);
+      final nativeFrame = await ImagePipeline.renderPreviewFrame(
+        previewBase: testImg,
+        rawPreviewRgba8: rawRgba,
+        state: mixedNativeState,
+      );
+      expect(nativeFrame.isNative, isTrue);
+      nativeFrame.dispose();
+
+      final mixedLegacyState = mixedNativeState.copyWith(
+        masks: [
+          ...mixedNativeState.masks,
+          const SelectiveMask(
+            id: 'legacy2',
+            name: 'Legacy',
+            type: MaskType.brush,
+            maskBytes: null,
+            brushPoints: [MaskPoint(x: 0.5, y: 0.5)],
+            adjustments: MaskToneAdjustments(exposure: 20.0),
+          ),
+        ],
+      );
+      expect(ImagePipeline.isNativeCompatible(mixedLegacyState), isFalse);
+      final fallbackFrame = await ImagePipeline.renderPreviewFrame(
+        previewBase: testImg,
+        rawPreviewRgba8: rawRgba,
+        state: mixedLegacyState,
+      );
+      expect(fallbackFrame.isNative, isFalse);
+      fallbackFrame.dispose();
+    });
+  });
 }

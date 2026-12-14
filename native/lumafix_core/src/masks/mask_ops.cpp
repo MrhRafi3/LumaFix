@@ -122,6 +122,10 @@ static inline float calculate_mask_alpha(
         const float top = a00 * (1.0f - fx) + a10 * fx;
         const float bot = a01 * (1.0f - fx) + a11 * fx;
         raw_alpha = (top * (1.0f - fy) + bot * fy) / 255.0f;
+    } else if (mask.type == LUMAFIX_MASK_BRUSH || mask.type == LUMAFIX_MASK_SUBJECT) {
+        // Brush/Subject masks require a rasterized `mask_bytes` alpha buffer;
+        // legacy vector-only brushPoints are routed to Dart MaskEngine fallback.
+        raw_alpha = 0.0f;
     } else if (mask.type == LUMAFIX_MASK_LINEAR_GRADIENT) {
         const float vx = mask.linear_end_x - mask.linear_start_x;
         const float vy = mask.linear_end_y - mask.linear_start_y;

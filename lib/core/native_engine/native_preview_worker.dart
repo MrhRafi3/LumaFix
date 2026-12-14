@@ -20,10 +20,21 @@ class PreviewRenderCancelledException implements Exception {
 class NativePreviewWorker {
   static final NativePreviewWorker instance = NativePreviewWorker();
 
+  final Duration shutdownTimeout;
+
+  NativePreviewWorker({
+    this.shutdownTimeout = const Duration(milliseconds: 500),
+  });
+
   Isolate? _isolate;
   SendPort? _workerSendPort;
   ReceivePort? _receivePort;
+  Completer<SendPort?>? _readyCompleter;
   Future<void>? _initFuture;
+  Future<void>? _disposeFuture;
+
+  bool _isDisposing = false;
+  bool _isDisposed = false;
 
   int _generation = 0;
   int _rawSessionAddress = 0;
@@ -44,7 +55,8 @@ class NativePreviewWorker {
     _initFuture = completer.future;
 
     _receivePort = ReceivePort();
-    final readyCompleter = Completer<SendPort>();
+    final readyCompleter = Completer<SendPort?>();
+    _readyCompleter = readyCompleter;
 
     _receivePort!.listen((message) {
       if (message is SendPort) {
@@ -77,8 +89,14 @@ class NativePreviewWorker {
       debugName: 'LumaFixNativePreviewWorker',
     );
 
-    _workerSendPort = await readyCompleter.future;
-    completer.complete();
+    final sendPort = await readyCompleter.future;
+    _readyCompleter = null;
+    if (sendPort != null && !_isDisposing && !_isDisposed) {
+      _workerSendPort = sendPort;
+    }
+    if (!completer.isCompleted) {
+      completer.complete();
+    }
   }
 
   void _cancelNativeInFlight(int newGeneration) {
@@ -112,13 +130,18 @@ class NativePreviewWorker {
   }
 
   /// Renders [state] on the background worker isolate using a persistent [NativeRenderSession].
-  /// Returns `null` if cancelled by a newer [render] call.
+  /// Returns `null` if cancelled by a newer [render] call or if shutdown begins mid-flight.
+  /// Throws [StateError] if called after [dispose] has been initiated.
   Future<Uint8List?> render({
     required Uint8List rgbaBytes,
     required int width,
     required int height,
     required EditState state,
   }) async {
+    if (_isDisposing || _isDisposed) {
+      throw StateError('NativePreviewWorker has been disposed');
+    }
+
     final gen = ++_generation;
 
     // Cancel any in-flight native render immediately (lock-free)
@@ -133,7 +156,19 @@ class NativePreviewWorker {
       }
     }
 
+    final completer = Completer<Uint8List?>();
+    _pending[gen] = completer;
+
     await _ensureStarted();
+
+    // If dispose() was called while _ensureStarted() was awaiting, abort safely.
+    if (_isDisposing || _isDisposed || _workerSendPort == null) {
+      _pending.remove(gen);
+      if (!completer.isCompleted) {
+        completer.complete(null);
+      }
+      return completer.future;
+    }
 
     final sourceChanged =
         !identical(_lastSourceIdentity, rgbaBytes) ||
@@ -145,9 +180,6 @@ class NativePreviewWorker {
       _lastWidth = width;
       _lastHeight = height;
     }
-
-    final completer = Completer<Uint8List?>();
-    _pending[gen] = completer;
 
     _workerSendPort!.send(
       _WorkerRequest(
@@ -162,24 +194,59 @@ class NativePreviewWorker {
     return completer.future;
   }
 
-  /// Disposes the worker isolate and its native session.
-  Future<void> dispose() async {
+  /// Gracefully disposes the worker isolate and its native session.
+  ///
+  /// Idempotent: concurrent or repeated calls await the same shutdown future.
+  /// Waits up to [_shutdownTimeout] for the worker isolate to destroy its native
+  /// `LumaFixSession` before falling back to `Isolate.kill`.
+  Future<void> dispose() {
+    if (_disposeFuture != null) return _disposeFuture!;
+    _disposeFuture = _performDispose();
+    return _disposeFuture!;
+  }
+
+  Future<void> _performDispose() async {
+    if (_isDisposed) return;
+    _isDisposing = true;
+
     _cancelNativeInFlight(++_generation);
+    if (_readyCompleter != null && !_readyCompleter!.isCompleted) {
+      _readyCompleter!.complete(null);
+    }
     for (final c in _pending.values) {
       if (!c.isCompleted) c.complete(null);
     }
     _pending.clear();
 
-    _workerSendPort?.send(const _WorkerShutdown());
+    final sendPort = _workerSendPort;
     _workerSendPort = null;
+
+    bool acknowledged = false;
+    if (sendPort != null) {
+      final ackPort = ReceivePort();
+      try {
+        sendPort.send(_WorkerShutdown(ackPort.sendPort));
+        final ack = await ackPort.first.timeout(shutdownTimeout);
+        acknowledged = (ack == true);
+      } catch (_) {
+        acknowledged = false;
+      } finally {
+        ackPort.close();
+      }
+    }
+
     _initFuture = null;
     _rawSessionAddress = 0;
     _lastSourceIdentity = null;
 
     _receivePort?.close();
     _receivePort = null;
-    _isolate?.kill(priority: Isolate.immediate);
+
+    if (!acknowledged) {
+      _isolate?.kill(priority: Isolate.immediate);
+    }
     _isolate = null;
+    _isDisposed = true;
   }
 }
 
@@ -208,7 +275,8 @@ class _WorkerRequest {
 }
 
 class _WorkerShutdown {
-  const _WorkerShutdown();
+  final SendPort ackPort;
+  const _WorkerShutdown(this.ackPort);
 }
 
 class _WorkerResponse {
@@ -230,12 +298,20 @@ void _workerEntry(_WorkerInit init) {
 
   LumaFixNativeEngine.tryLoad(customLibraryPath: init.customLibraryPath);
   NativeRenderSession? session;
+  bool cleanedUp = false;
 
   port.listen((message) {
     if (message is _WorkerShutdown) {
-      session?.dispose();
-      session = null;
-      port.close();
+      if (!cleanedUp) {
+        cleanedUp = true;
+        try {
+          session?.dispose();
+        } finally {
+          session = null;
+          port.close();
+          message.ackPort.send(true);
+        }
+      }
       return;
     }
 

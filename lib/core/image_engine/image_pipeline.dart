@@ -180,12 +180,27 @@ class ImagePipeline {
     return true;
   }
 
+  /// Returns true if [state] contains a visible legacy vector-only brush mask
+  /// (`maskBytes` absent/empty with non-empty `brushPoints`), which requires the
+  /// pure Dart [MaskEngine] fallback for faithful stroke evaluation.
+  static bool hasLegacyVectorBrushMask(EditState state) {
+    for (final mask in state.masks) {
+      if (mask.isVisible &&
+          mask.type == MaskType.brush &&
+          (mask.maskBytes == null || mask.maskBytes!.isEmpty) &&
+          mask.brushPoints.isNotEmpty) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// Checks whether an EditState is supported by the Stage D unified native pipeline
   /// (All Tone adjustments, Tone Curves, HSL Color Mixer, Vignette, B&W mode, Film Grain,
   /// Vintage, Drama, Bloom, Glow, Chromatic Aberration, Lens Blur, Structure, Sharpening,
-  /// Geometry, Portrait Retouching, and Selective Masks).
+  /// Geometry, Portrait Retouching, and raster/gradient Selective Masks).
   static bool isNativePhase6Compatible(EditState state) {
-    return true;
+    return !hasLegacyVectorBrushMask(state);
   }
 
   /// Returns a human-readable diagnosis why an [EditState] or environment cannot use the native engine.
@@ -196,14 +211,8 @@ class ImagePipeline {
     if (!LumaFixNativeEngine.isAvailable) {
       return 'native library is not loaded';
     }
-    if (!state.geometry.isIdentity) {
-      return 'geometry active (rotation: ${state.geometry.rotationQuarterTurns}, flipH: ${state.geometry.flipHorizontal}, flipV: ${state.geometry.flipVertical})';
-    }
-    if (!state.portrait.isIdentity) {
-      return 'portrait active (skin smoothing, face adjustments)';
-    }
-    if (state.masks.isNotEmpty) {
-      return 'selective masks active (${state.masks.length} masks)';
+    if (hasLegacyVectorBrushMask(state)) {
+      return 'legacy vector brush mask without raster alpha buffer';
     }
     return 'incompatible state';
   }

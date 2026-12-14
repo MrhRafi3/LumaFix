@@ -11,6 +11,7 @@ import 'editor_screen.dart';
 import 'gallery_screen.dart';
 import 'profile_screen.dart';
 import 'settings_screen.dart';
+import '../widgets/app_exit_scope.dart';
 
 /// LumaFix Minimal Home Screen.
 ///
@@ -24,11 +25,13 @@ import 'settings_screen.dart';
 class HomeScreen extends StatefulWidget {
   final ImageRepository imageRepository;
   final RecentEditsRepository recentEditsRepository;
+  final VoidCallback? onConfirmExit;
 
   HomeScreen({
     super.key,
     ImageRepository? imageRepository,
     RecentEditsRepository? recentEditsRepository,
+    this.onConfirmExit,
   }) : imageRepository = imageRepository ?? DefaultImageRepository(),
        recentEditsRepository =
            recentEditsRepository ?? InMemoryRecentEditsRepository();
@@ -112,7 +115,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return AppExitScope(
+      onConfirmExit: widget.onConfirmExit,
+      child: Scaffold(
       backgroundColor: LumaTheme.deepCanvas,
       body: Stack(
         fit: StackFit.expand,
@@ -406,6 +411,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

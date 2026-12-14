@@ -168,5 +168,77 @@ void main() {
         expect(results[i] == null || results[i]!.length == src.length, isTrue);
       }
     });
+
+    test('Graceful disposal acknowledges cleanup, is idempotent, and rejects post-dispose renders', () async {
+      final worker = NativePreviewWorker();
+      final src = Uint8List(32 * 32 * 4)..fillRange(0, 32 * 32 * 4, 120);
+
+      final rendered = await worker.render(
+        rgbaBytes: src,
+        width: 32,
+        height: 32,
+        state: EditState.identity().copyWith(
+          tune: const TuneAdjustments(exposure: 10.0),
+        ),
+      );
+      expect(rendered, isNotNull);
+
+      // Concurrent and repeated dispose calls must be idempotent
+      await Future.wait([worker.dispose(), worker.dispose()]);
+      await worker.dispose();
+
+      // Post-dispose render must throw StateError
+      expect(
+        () => worker.render(
+          rgbaBytes: src,
+          width: 32,
+          height: 32,
+          state: EditState.identity(),
+        ),
+        throwsStateError,
+      );
+    });
+
+    test('Pending renders resolve safely to null when dispose is called mid-flight', () async {
+      final worker = NativePreviewWorker();
+      final src = Uint8List(200 * 200 * 4)..fillRange(0, 200 * 200 * 4, 100);
+
+      final pending = worker.render(
+        rgbaBytes: src,
+        width: 200,
+        height: 200,
+        state: EditState.identity().copyWith(
+          tune: const TuneAdjustments(exposure: 15.0),
+        ),
+      );
+
+      // Immediately trigger dispose while render is in flight
+      await worker.dispose();
+      final res = await pending;
+      expect(res, isNull);
+    });
+
+    test('Bounded shutdown timeout fallback completes without hanging', () async {
+      final worker = NativePreviewWorker(
+        shutdownTimeout: const Duration(milliseconds: 1),
+      );
+      final src = Uint8List(16 * 16 * 4)..fillRange(0, 16 * 16 * 4, 80);
+      await worker.render(
+        rgbaBytes: src,
+        width: 16,
+        height: 16,
+        state: EditState.identity(),
+      );
+      await worker.dispose();
+      expect(
+        () => worker.render(
+          rgbaBytes: src,
+          width: 16,
+          height: 16,
+          state: EditState.identity(),
+        ),
+        throwsStateError,
+      );
+    });
   });
 }

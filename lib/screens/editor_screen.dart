@@ -197,22 +197,29 @@ class _EditorScreenState extends State<EditorScreen> {
         jpegQuality: 90,
       );
 
-      if (!mounted || requestId != _latestRequestId) {
+      if (!mounted || requestId != _latestRequestId || frame.isCancelled) {
         frame.dispose();
+        if (mounted && requestId == _latestRequestId && frame.isCancelled) {
+          setState(() => _isProcessing = false);
+        }
         return;
       }
 
       final oldUiImage = _previewUiImage;
       setState(() {
         if (frame.isNative) {
-          _previewUiImage = frame.uiImage;
+          if (frame.uiImage != null) {
+            _previewUiImage = frame.uiImage;
+          }
         } else {
           _previewUiImage = null;
           _previewBytes = frame.jpegBytes;
         }
         _isProcessing = false;
       });
-      oldUiImage?.dispose();
+      if (frame.uiImage != null || !frame.isNative) {
+        oldUiImage?.dispose();
+      }
     } catch (_) {
       if (!mounted || requestId != _latestRequestId) return;
       setState(() => _isProcessing = false);

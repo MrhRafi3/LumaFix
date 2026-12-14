@@ -753,5 +753,44 @@ void main() {
         }
       },
     );
+
+    test('PreviewFrame.cancelled is safe and never exposes stale uiImage', () {
+      const cancelled = PreviewFrame.cancelled(renderLatencyMs: 1.5);
+      expect(cancelled.isCancelled, isTrue);
+      expect(cancelled.uiImage, isNull);
+      expect(cancelled.jpegBytes, isNull);
+      cancelled.dispose();
+    });
+
+    test('Rapid concurrent renderPreviewFrame calls never overwrite valid final preview', () async {
+      if (!LumaFixNativeEngine.isAvailable) return;
+
+      final frames = <PreviewFrame>[];
+      final futures = <Future<PreviewFrame>>[];
+      for (int i = 1; i <= 10; i++) {
+        futures.add(
+          ImagePipeline.renderPreviewFrame(
+            previewBase: testImage,
+            rawPreviewRgba8: rawRgbaBytes,
+            state: EditState.identity().copyWith(
+              tune: TuneAdjustments(exposure: i * 4.0),
+            ),
+          ),
+        );
+      }
+
+      frames.addAll(await Future.wait(futures));
+      final last = frames.last;
+      expect(last.isCancelled, isFalse);
+      expect(last.isNative, isTrue);
+      expect(last.uiImage, isNotNull);
+
+      for (final f in frames) {
+        if (f.isCancelled) {
+          expect(f.uiImage, isNull);
+        }
+        f.dispose();
+      }
+    });
   });
 }
