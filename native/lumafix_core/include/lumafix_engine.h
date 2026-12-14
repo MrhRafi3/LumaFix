@@ -18,6 +18,7 @@ extern "C" {
  */
 typedef enum LumaFixStatus {
     LUMAFIX_SUCCESS                     =  0,
+    LUMAFIX_STATUS_CANCELLED            =  1,
     LUMAFIX_ERROR_NULL_POINTER          = -1,
     LUMAFIX_ERROR_INVALID_DIMENSIONS    = -2,
     LUMAFIX_ERROR_INVALID_STRIDE        = -3,
@@ -349,6 +350,56 @@ LUMAFIX_API LumaFixStatus lumafix_segment_person_rgba8(
     int32_t out_width,
     int32_t out_height
 );
+
+/**
+ * Opaque persistent render session handle.
+ * Holds an immutable source image buffer, reusable output buffer, and lock-free cancellation state.
+ */
+typedef struct LumaFixSession LumaFixSession;
+
+/**
+ * Creates a persistent render session by copying the source image buffer into native-owned memory.
+ */
+LUMAFIX_API LumaFixStatus lumafix_session_create(
+    const LumaFixImageBuffer* src,
+    LumaFixSession** out_session
+);
+
+/**
+ * Replaces the source image buffer inside an existing session (reusing allocated storage when possible).
+ */
+LUMAFIX_API LumaFixStatus lumafix_session_update_source(
+    LumaFixSession* session,
+    const LumaFixImageBuffer* src
+);
+
+/**
+ * Renders the pipeline into the session's reusable output buffer for the given monotonic `generation`.
+ * If `lumafix_session_cancel` has been called with a higher generation, aborts and returns LUMAFIX_STATUS_CANCELLED.
+ * On success, populates `out_view` with a read-only view of the session's output buffer (valid until next render or destroy).
+ */
+LUMAFIX_API LumaFixStatus lumafix_session_render(
+    LumaFixSession* session,
+    const LumaFixPipelineParameters* params,
+    const LumaFixToneCurves* curves,
+    uint64_t generation,
+    LumaFixImageBuffer* out_view
+);
+
+/**
+ * Lock-free cancellation: advances the session's generation so any in-flight render with
+ * `generation < new_generation` aborts cleanly at the next row-strip boundary.
+ */
+LUMAFIX_API LumaFixStatus lumafix_session_cancel(
+    LumaFixSession* session,
+    uint64_t new_generation
+);
+
+/**
+ * Safely destroys a session, waiting for any active render to abort before freeing memory.
+ * Safe to call with NULL.
+ */
+LUMAFIX_API void lumafix_session_destroy(LumaFixSession* session);
 
 #ifdef __cplusplus
 }

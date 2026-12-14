@@ -4,8 +4,10 @@
 #include "core/thread_pool.h"
 #include "pipeline/pipeline_executor.h"
 
+#include <atomic>
 #include <cmath>
 #include <cstring>
+#include <mutex>
 #include <vector>
 
 uint32_t lumafix_get_version(void) {
@@ -16,6 +18,8 @@ const char* lumafix_status_to_string(LumaFixStatus status) {
     switch (status) {
         case LUMAFIX_SUCCESS:
             return "Success";
+        case LUMAFIX_STATUS_CANCELLED:
+            return "Operation cancelled";
         case LUMAFIX_ERROR_NULL_POINTER:
             return "Null pointer argument";
         case LUMAFIX_ERROR_INVALID_DIMENSIONS:
@@ -249,4 +253,167 @@ LumaFixStatus lumafix_segment_person_rgba8(
     });
 
     return LUMAFIX_SUCCESS;
+}
+
+struct LumaFixSession {
+    std::mutex render_mutex;
+    std::atomic<uint64_t> cancel_generation{0};
+    std::vector<uint8_t> src_storage;
+    std::vector<uint8_t> dst_storage;
+    int32_t width = 0;
+    int32_t height = 0;
+    int32_t stride_bytes = 0;
+    int32_t format = LUMAFIX_PIXEL_FORMAT_RGBA8888;
+};
+
+static LumaFixStatus validate_and_copy_session_source(LumaFixSession* session, const LumaFixImageBuffer* src) {
+    if (src == nullptr || src->data == nullptr) {
+        return LUMAFIX_ERROR_NULL_POINTER;
+    }
+    if (src->width <= 0 || src->height <= 0 || src->width > 65536 || src->height > 65536) {
+        return LUMAFIX_ERROR_INVALID_DIMENSIONS;
+    }
+    if (src->format != LUMAFIX_PIXEL_FORMAT_RGBA8888 &&
+        src->format != LUMAFIX_PIXEL_FORMAT_RGB888) {
+        return LUMAFIX_ERROR_UNSUPPORTED_FORMAT;
+    }
+    const int32_t bpp = (src->format == LUMAFIX_PIXEL_FORMAT_RGB888) ? 3 : 4;
+    const int64_t min_stride = static_cast<int64_t>(src->width) * static_cast<int64_t>(bpp);
+    if (min_stride > INT32_MAX || static_cast<int64_t>(src->stride_bytes) < min_stride) {
+        return LUMAFIX_ERROR_INVALID_STRIDE;
+    }
+
+    const int32_t tight_stride = static_cast<int32_t>(min_stride);
+    const size_t total_bytes = static_cast<size_t>(tight_stride) * static_cast<size_t>(src->height);
+    session->src_storage.resize(total_bytes);
+    session->dst_storage.resize(total_bytes);
+
+    for (int32_t y = 0; y < src->height; ++y) {
+        std::memcpy(
+            session->src_storage.data() + static_cast<size_t>(y) * static_cast<size_t>(tight_stride),
+            src->data + static_cast<size_t>(y) * static_cast<size_t>(src->stride_bytes),
+            static_cast<size_t>(tight_stride)
+        );
+    }
+
+    session->width = src->width;
+    session->height = src->height;
+    session->stride_bytes = tight_stride;
+    session->format = src->format;
+    return LUMAFIX_SUCCESS;
+}
+
+LumaFixStatus lumafix_session_create(
+    const LumaFixImageBuffer* src,
+    LumaFixSession** out_session
+) {
+    try {
+        if (src == nullptr || out_session == nullptr) {
+            return LUMAFIX_ERROR_NULL_POINTER;
+        }
+        *out_session = nullptr;
+        auto* session = new LumaFixSession();
+        const LumaFixStatus st = validate_and_copy_session_source(session, src);
+        if (st != LUMAFIX_SUCCESS) {
+            delete session;
+            return st;
+        }
+        *out_session = session;
+        return LUMAFIX_SUCCESS;
+    } catch (...) {
+        return LUMAFIX_ERROR_UNKNOWN;
+    }
+}
+
+LumaFixStatus lumafix_session_update_source(
+    LumaFixSession* session,
+    const LumaFixImageBuffer* src
+) {
+    try {
+        if (session == nullptr || src == nullptr) {
+            return LUMAFIX_ERROR_NULL_POINTER;
+        }
+        std::lock_guard<std::mutex> lock(session->render_mutex);
+        return validate_and_copy_session_source(session, src);
+    } catch (...) {
+        return LUMAFIX_ERROR_UNKNOWN;
+    }
+}
+
+LumaFixStatus lumafix_session_render(
+    LumaFixSession* session,
+    const LumaFixPipelineParameters* params,
+    const LumaFixToneCurves* curves,
+    uint64_t generation,
+    LumaFixImageBuffer* out_view
+) {
+    try {
+        if (session == nullptr || params == nullptr || out_view == nullptr) {
+            return LUMAFIX_ERROR_NULL_POINTER;
+        }
+        if (session->cancel_generation.load(std::memory_order_acquire) > generation) {
+            return LUMAFIX_STATUS_CANCELLED;
+        }
+
+        std::lock_guard<std::mutex> lock(session->render_mutex);
+        if (session->cancel_generation.load(std::memory_order_acquire) > generation) {
+            return LUMAFIX_STATUS_CANCELLED;
+        }
+
+        LumaFixImageBuffer src_buf;
+        src_buf.data = session->src_storage.data();
+        src_buf.width = session->width;
+        src_buf.height = session->height;
+        src_buf.stride_bytes = session->stride_bytes;
+        src_buf.format = session->format;
+
+        LumaFixImageBuffer dst_buf;
+        dst_buf.data = session->dst_storage.data();
+        dst_buf.width = session->width;
+        dst_buf.height = session->height;
+        dst_buf.stride_bytes = session->stride_bytes;
+        dst_buf.format = session->format;
+
+        const LumaFixStatus st = lumafix::execute_pipeline_rgba8(
+            &src_buf,
+            &dst_buf,
+            params,
+            curves,
+            &session->cancel_generation,
+            generation
+        );
+        if (st == LUMAFIX_SUCCESS) {
+            *out_view = dst_buf;
+        }
+        return st;
+    } catch (...) {
+        return LUMAFIX_ERROR_UNKNOWN;
+    }
+}
+
+LumaFixStatus lumafix_session_cancel(
+    LumaFixSession* session,
+    uint64_t new_generation
+) {
+    if (session == nullptr) {
+        return LUMAFIX_ERROR_NULL_POINTER;
+    }
+    uint64_t cur = session->cancel_generation.load(std::memory_order_relaxed);
+    while (cur < new_generation &&
+           !session->cancel_generation.compare_exchange_weak(
+               cur, new_generation, std::memory_order_release, std::memory_order_relaxed)) {
+    }
+    return LUMAFIX_SUCCESS;
+}
+
+void lumafix_session_destroy(LumaFixSession* session) {
+    if (session == nullptr) {
+        return;
+    }
+    // Signal any in-flight render to abort ASAP before waiting on render_mutex
+    session->cancel_generation.store(UINT64_MAX, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> lock(session->render_mutex);
+    }
+    delete session;
 }

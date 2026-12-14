@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 #include "lumafix_engine.h"
@@ -1089,6 +1090,90 @@ static bool test_large_image_12mp() {
     return true;
 }
 
+static bool test_session_lifecycle_and_safety() {
+    lumafix_session_destroy(nullptr); // Must be safe on NULL
+
+    LumaFixSession* sess = nullptr;
+    TEST_ASSERT(lumafix_session_create(nullptr, &sess) == LUMAFIX_ERROR_NULL_POINTER,
+                "Null src must fail");
+    TEST_ASSERT(lumafix_session_cancel(nullptr, 1) == LUMAFIX_ERROR_NULL_POINTER,
+                "Cancel on null session must fail");
+
+    std::vector<uint8_t> src_mem(64 * 64 * 4, 100);
+    LumaFixImageBuffer src = make_test_buffer(src_mem.data(), 64, 64, 64 * 4);
+    TEST_ASSERT(lumafix_session_create(&src, &sess) == LUMAFIX_SUCCESS, "Session create must succeed");
+    TEST_ASSERT(sess != nullptr, "Session handle must be non-null");
+
+    LumaFixPipelineParameters p{};
+    p.tone.exposure = 25.0f;
+    p.vignette.radius = 50.0f;
+    p.vignette.feather = 50.0f;
+    p.vignette.center_x = 0.5f;
+    p.vignette.center_y = 0.5f;
+
+    LumaFixImageBuffer out_view{};
+    TEST_ASSERT(lumafix_session_render(sess, &p, nullptr, 1, &out_view) == LUMAFIX_SUCCESS,
+                "Session render gen 1 must succeed");
+    TEST_ASSERT(out_view.width == 64 && out_view.height == 64 && out_view.data != nullptr,
+                "Session out_view must be populated");
+    TEST_ASSERT(out_view.data[0] > 100, "Exposure +25 must brighten pixel");
+
+    // Pre-cancelled generation must return LUMAFIX_STATUS_CANCELLED
+    TEST_ASSERT(lumafix_session_cancel(sess, 5) == LUMAFIX_SUCCESS, "Cancel must succeed");
+    TEST_ASSERT(lumafix_session_render(sess, &p, nullptr, 3, &out_view) == LUMAFIX_STATUS_CANCELLED,
+                "Stale generation 3 after cancel(5) must return CANCELLED");
+    TEST_ASSERT(lumafix_session_render(sess, &p, nullptr, 5, &out_view) == LUMAFIX_SUCCESS,
+                "Current generation 5 must succeed");
+
+    // Update source
+    std::vector<uint8_t> new_mem(32 * 32 * 4, 50);
+    LumaFixImageBuffer new_src = make_test_buffer(new_mem.data(), 32, 32, 32 * 4);
+    TEST_ASSERT(lumafix_session_update_source(sess, &new_src) == LUMAFIX_SUCCESS,
+                "Session update_source must succeed");
+    TEST_ASSERT(lumafix_session_render(sess, &p, nullptr, 6, &out_view) == LUMAFIX_SUCCESS,
+                "Session render after update_source must succeed");
+    TEST_ASSERT(out_view.width == 32 && out_view.height == 32, "Updated dimensions must match");
+
+    lumafix_session_destroy(sess);
+    return true;
+}
+
+static bool test_session_cancellation_and_concurrency() {
+    const int32_t w = 800;
+    const int32_t h = 600;
+    std::vector<uint8_t> src_mem(static_cast<size_t>(w * h * 4), 120);
+    LumaFixImageBuffer src = make_test_buffer(src_mem.data(), w, h, w * 4);
+
+    LumaFixSession* sess = nullptr;
+    TEST_ASSERT(lumafix_session_create(&src, &sess) == LUMAFIX_SUCCESS, "Create must succeed");
+
+    LumaFixPipelineParameters p{};
+    p.tone.exposure = 15.0f;
+    p.vibrance = 25.0f;
+    p.effects.lens_blur = 30.0f;
+    p.vignette.radius = 50.0f;
+    p.vignette.feather = 50.0f;
+    p.vignette.center_x = 0.5f;
+    p.vignette.center_y = 0.5f;
+
+    std::thread canceller([&]() {
+        for (uint64_t g = 2; g <= 50; ++g) {
+            lumafix_session_cancel(sess, g);
+        }
+    });
+
+    for (uint64_t g = 1; g <= 50; ++g) {
+        LumaFixImageBuffer out_view{};
+        LumaFixStatus st = lumafix_session_render(sess, &p, nullptr, g, &out_view);
+        TEST_ASSERT(st == LUMAFIX_SUCCESS || st == LUMAFIX_STATUS_CANCELLED,
+                    "Concurrent render must return SUCCESS or CANCELLED without crashing");
+    }
+
+    canceller.join();
+    lumafix_session_destroy(sess);
+    return true;
+}
+
 int main() {
     printf("========================================\n");
     printf("LumaFix Core Native Unit Test Suite\n");
@@ -1125,6 +1210,8 @@ int main() {
     RUN_TEST(test_multithread_determinism);
     RUN_TEST(test_lens_blur_sliding_accuracy);
     RUN_TEST(test_large_image_12mp);
+    RUN_TEST(test_session_lifecycle_and_safety);
+    RUN_TEST(test_session_cancellation_and_concurrency);
 
     printf("========================================\n");
     printf("Result: %d / %d tests passed\n", g_tests_passed, g_tests_run);

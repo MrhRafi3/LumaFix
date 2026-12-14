@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 import '../models/edit_state.dart';
 import '../native_engine/lumafix_ffi.dart';
+import '../native_engine/native_preview_worker.dart';
 import 'filter_kernels.dart';
 import 'lut_generator.dart';
 import 'mask_engine.dart';
@@ -277,34 +278,36 @@ class ImagePipeline {
         rawPreviewRgba8 != null &&
         isNativeCompatible(state)) {
       try {
-        final engine = LumaFixNativeEngine.instance;
-        if (engine != null) {
-          final processedRgba = engine.processPipelineRgba8(
-            rgbaBytes: rawPreviewRgba8,
-            width: previewBase.width,
-            height: previewBase.height,
-            state: state,
-            inPlace: false,
-          );
+        final processedRgba = await NativePreviewWorker.instance.render(
+          rgbaBytes: rawPreviewRgba8,
+          width: previewBase.width,
+          height: previewBase.height,
+          state: state,
+        );
 
-          final uiImage = await decodeRgbaPixels(
-            processedRgba,
-            previewBase.width,
-            previewBase.height,
-          );
-          sw.stop();
-          final latencyMs = sw.elapsedMicroseconds / 1000.0;
-          _logPreviewDiagnostics(
-            isNative: true,
-            width: previewBase.width,
-            height: previewBase.height,
-            latencyMs: latencyMs,
-          );
-          return PreviewFrame.native(
-            uiImage: uiImage,
-            renderLatencyMs: latencyMs,
-          );
+        if (processedRgba == null) {
+          throw const PreviewRenderCancelledException();
         }
+
+        final uiImage = await decodeRgbaPixels(
+          processedRgba,
+          previewBase.width,
+          previewBase.height,
+        );
+        sw.stop();
+        final latencyMs = sw.elapsedMicroseconds / 1000.0;
+        _logPreviewDiagnostics(
+          isNative: true,
+          width: previewBase.width,
+          height: previewBase.height,
+          latencyMs: latencyMs,
+        );
+        return PreviewFrame.native(
+          uiImage: uiImage,
+          renderLatencyMs: latencyMs,
+        );
+      } on PreviewRenderCancelledException {
+        rethrow;
       } catch (e) {
         if (LumaFixNativeEngine.engineMode == EngineMode.nativeOnly) {
           rethrow;

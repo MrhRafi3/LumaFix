@@ -35,7 +35,7 @@ public:
         Fn&& fn
     ) {
         if (height <= 0) return true;
-        if (cancel_gen && cancel_gen->load(std::memory_order_acquire) != expected_gen) {
+        if (cancel_gen && cancel_gen->load(std::memory_order_acquire) > expected_gen) {
             return false;
         }
 
@@ -46,7 +46,7 @@ public:
         if (total_threads <= 1 || max_chunks <= 1 || workers_.empty()) {
             // Single-threaded fast path with periodic cancellation check
             for (int32_t y0 = 0; y0 < height; y0 += chunk_rows) {
-                if (cancel_gen && cancel_gen->load(std::memory_order_acquire) != expected_gen) {
+                if (cancel_gen && cancel_gen->load(std::memory_order_acquire) > expected_gen) {
                     return false;
                 }
                 const int32_t y1 = std::min(height, y0 + chunk_rows);
@@ -65,7 +65,7 @@ public:
 
         dispatch_and_wait(num_tasks, [&](int /*worker_idx*/) {
             while (true) {
-                if (cancel_gen && cancel_gen->load(std::memory_order_acquire) != expected_gen) {
+                if (cancel_gen && cancel_gen->load(std::memory_order_acquire) > expected_gen) {
                     cancelled.store(true, std::memory_order_relaxed);
                     return;
                 }
@@ -81,7 +81,7 @@ public:
         if (cancelled.load(std::memory_order_relaxed)) {
             return false;
         }
-        if (cancel_gen && cancel_gen->load(std::memory_order_acquire) != expected_gen) {
+        if (cancel_gen && cancel_gen->load(std::memory_order_acquire) > expected_gen) {
             return false;
         }
         return true;

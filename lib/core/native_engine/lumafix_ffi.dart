@@ -18,6 +18,7 @@ enum EngineMode {
 
 /// Status codes matching LumaFixStatus in lumafix_engine.h
 class LumaFixStatusCode {
+  static const int cancelled = 1;
   static const int success = 0;
   static const int errorNullPointer = -1;
   static const int errorInvalidDimensions = -2;
@@ -349,6 +350,63 @@ typedef _SegmentPersonDart =
       int outHeight,
     );
 
+final class LumaFixSessionOpaque extends ffi.Opaque {}
+
+typedef _SessionCreateC =
+    ffi.Int32 Function(
+      ffi.Pointer<LumaFixImageBuffer> src,
+      ffi.Pointer<ffi.Pointer<LumaFixSessionOpaque>> outSession,
+    );
+typedef _SessionCreateDart =
+    int Function(
+      ffi.Pointer<LumaFixImageBuffer> src,
+      ffi.Pointer<ffi.Pointer<LumaFixSessionOpaque>> outSession,
+    );
+
+typedef _SessionUpdateSourceC =
+    ffi.Int32 Function(
+      ffi.Pointer<LumaFixSessionOpaque> session,
+      ffi.Pointer<LumaFixImageBuffer> src,
+    );
+typedef _SessionUpdateSourceDart =
+    int Function(
+      ffi.Pointer<LumaFixSessionOpaque> session,
+      ffi.Pointer<LumaFixImageBuffer> src,
+    );
+
+typedef _SessionRenderC =
+    ffi.Int32 Function(
+      ffi.Pointer<LumaFixSessionOpaque> session,
+      ffi.Pointer<LumaFixPipelineParameters> params,
+      ffi.Pointer<LumaFixToneCurves> curves,
+      ffi.Uint64 generation,
+      ffi.Pointer<LumaFixImageBuffer> outView,
+    );
+typedef _SessionRenderDart =
+    int Function(
+      ffi.Pointer<LumaFixSessionOpaque> session,
+      ffi.Pointer<LumaFixPipelineParameters> params,
+      ffi.Pointer<LumaFixToneCurves> curves,
+      int generation,
+      ffi.Pointer<LumaFixImageBuffer> outView,
+    );
+
+typedef _SessionCancelC =
+    ffi.Int32 Function(
+      ffi.Pointer<LumaFixSessionOpaque> session,
+      ffi.Uint64 newGeneration,
+    );
+typedef _SessionCancelDart =
+    int Function(
+      ffi.Pointer<LumaFixSessionOpaque> session,
+      int newGeneration,
+    );
+
+typedef _SessionDestroyC =
+    ffi.Void Function(ffi.Pointer<LumaFixSessionOpaque> session);
+typedef _SessionDestroyDart =
+    void Function(ffi.Pointer<LumaFixSessionOpaque> session);
+
 /// Safe, high-level Dart FFI wrapper for LumaFix native C++ engine.
 class LumaFixNativeEngine {
   /// Global engine execution mode.
@@ -413,6 +471,11 @@ class LumaFixNativeEngine {
   late final _ProcessVignetteDart _processVignette;
   late final _ProcessHslDart _processHsl;
   late final _SegmentPersonDart _segmentPerson;
+  late final _SessionCreateDart _sessionCreate;
+  late final _SessionUpdateSourceDart _sessionUpdateSource;
+  late final _SessionRenderDart _sessionRender;
+  late final _SessionCancelDart _sessionCancel;
+  late final _SessionDestroyDart _sessionDestroy;
 
   LumaFixNativeEngine._(this._dylib) {
     _getVersion = _dylib.lookupFunction<_GetVersionC, _GetVersionDart>(
@@ -455,6 +518,23 @@ class LumaFixNativeEngine {
     _segmentPerson = _dylib.lookupFunction<_SegmentPersonC, _SegmentPersonDart>(
       'lumafix_segment_person_rgba8',
     );
+    _sessionCreate = _dylib.lookupFunction<_SessionCreateC, _SessionCreateDart>(
+      'lumafix_session_create',
+    );
+    _sessionUpdateSource = _dylib
+        .lookupFunction<_SessionUpdateSourceC, _SessionUpdateSourceDart>(
+          'lumafix_session_update_source',
+        );
+    _sessionRender = _dylib.lookupFunction<_SessionRenderC, _SessionRenderDart>(
+      'lumafix_session_render',
+    );
+    _sessionCancel = _dylib.lookupFunction<_SessionCancelC, _SessionCancelDart>(
+      'lumafix_session_cancel',
+    );
+    _sessionDestroy = _dylib
+        .lookupFunction<_SessionDestroyC, _SessionDestroyDart>(
+          'lumafix_session_destroy',
+        );
   }
 
   /// Loads the LumaFix native engine dynamic library.
@@ -830,57 +910,8 @@ class LumaFixNativeEngine {
         dstBuf.ref.format = format;
       }
 
-      // Populate Tone
-      final t = state.tune;
-      pipelineParams.ref.tone.exposure = t.exposure;
-      pipelineParams.ref.tone.contrast = t.contrast;
-      pipelineParams.ref.tone.saturation = t.saturation;
-      pipelineParams.ref.tone.brightness = t.brightness;
-      pipelineParams.ref.tone.warmth = t.warmth;
-      pipelineParams.ref.tone.tint = t.tint;
-      pipelineParams.ref.tone.highlights = t.highlights;
-      pipelineParams.ref.tone.shadows = t.shadows;
-      pipelineParams.ref.tone.whites = t.whites;
-      pipelineParams.ref.tone.blacks = t.blacks;
-      pipelineParams.ref.tone.ambiance = t.ambiance;
-
-      // Populate Vibrance & Clarity
-      pipelineParams.ref.vibrance = t.vibrance;
-      pipelineParams.ref.clarity = t.clarity;
-
-      // Populate HSL Color Mixer
-      final hsl = state.hsl;
-      _copyHslBand(pipelineParams.ref.hsl.red, hsl.red);
-      _copyHslBand(pipelineParams.ref.hsl.orange, hsl.orange);
-      _copyHslBand(pipelineParams.ref.hsl.yellow, hsl.yellow);
-      _copyHslBand(pipelineParams.ref.hsl.green, hsl.green);
-      _copyHslBand(pipelineParams.ref.hsl.aqua, hsl.aqua);
-      _copyHslBand(pipelineParams.ref.hsl.blue, hsl.blue);
-      _copyHslBand(pipelineParams.ref.hsl.purple, hsl.purple);
-      _copyHslBand(pipelineParams.ref.hsl.magenta, hsl.magenta);
-
-      // Populate Effects
-      final e = state.effects;
-      pipelineParams.ref.effects.bwMode = e.bwMode ? 1 : 0;
-      pipelineParams.ref.effects.grain = e.grain;
-      pipelineParams.ref.effects.vintage = e.vintage;
-      pipelineParams.ref.effects.drama = e.drama;
-      pipelineParams.ref.effects.bloom = e.bloom;
-      pipelineParams.ref.effects.glow = e.glow;
-      pipelineParams.ref.effects.chromaticAberration = e.chromaticAberration;
-      pipelineParams.ref.effects.lensBlur = e.lensBlur;
-
-      // Populate Vignette
-      final v = state.vignette;
-      pipelineParams.ref.vignette.amount = v.amount;
-      pipelineParams.ref.vignette.radius = v.radius;
-      pipelineParams.ref.vignette.feather = v.feather;
-      pipelineParams.ref.vignette.centerX = v.centerX;
-      pipelineParams.ref.vignette.centerY = v.centerY;
-
-      // Populate Details
-      pipelineParams.ref.structure = state.details.structure;
-      pipelineParams.ref.sharpening = state.details.sharpening;
+      // Populate unified pipeline parameters via shared helper
+      fillPipelineParameters(pipelineParams.ref, state);
 
       final curves = state.curves;
       if (!curves.isIdentity) {
@@ -986,5 +1017,260 @@ class LumaFixNativeEngine {
       calloc.free(srcBuf);
       calloc.free(srcDataPtr);
     }
+  }
+
+  /// Creates a persistent native render session for [rgbaBytes] ([width]x[height]).
+  /// Caller must call [NativeRenderSession.dispose] when done.
+  NativeRenderSession createSession({
+    required Uint8List rgbaBytes,
+    required int width,
+    required int height,
+    int numChannels = 4,
+  }) {
+    if (width <= 0 || height <= 0 || width > 65536 || height > 65536) {
+      throw ArgumentError('Invalid image dimensions: ${width}x$height');
+    }
+    if (numChannels != 3 && numChannels != 4) {
+      throw ArgumentError('Only 3 or 4 channels supported: $numChannels');
+    }
+    final totalBytes = width * height * numChannels;
+    if (rgbaBytes.lengthInBytes < totalBytes) {
+      throw ArgumentError('Input byte array too small for ${width}x$height');
+    }
+
+    final srcDataPtr = calloc<ffi.Uint8>(totalBytes);
+    final srcBuf = calloc<LumaFixImageBuffer>();
+    final outSessionPtr = calloc<ffi.Pointer<LumaFixSessionOpaque>>();
+    try {
+      srcDataPtr.asTypedList(totalBytes).setRange(0, totalBytes, rgbaBytes);
+      srcBuf.ref.data = srcDataPtr;
+      srcBuf.ref.width = width;
+      srcBuf.ref.height = height;
+      srcBuf.ref.strideBytes = width * numChannels;
+      srcBuf.ref.format = (numChannels == 3)
+          ? LumaFixPixelFormat.rgb888
+          : LumaFixPixelFormat.rgba8888;
+
+      final st = _sessionCreate(srcBuf, outSessionPtr);
+      if (st != LumaFixStatusCode.success || outSessionPtr.value.address == 0) {
+        throw StateError(
+          'lumafix_session_create failed with code $st: ${getStatusString(st)}',
+        );
+      }
+      return NativeRenderSession._(
+        this,
+        outSessionPtr.value,
+        width,
+        height,
+        numChannels,
+      );
+    } finally {
+      calloc.free(outSessionPtr);
+      calloc.free(srcBuf);
+      calloc.free(srcDataPtr);
+    }
+  }
+
+  static void fillPipelineParameters(
+    LumaFixPipelineParameters dst,
+    EditState state,
+  ) {
+    final t = state.tune;
+    dst.tone.exposure = t.exposure;
+    dst.tone.contrast = t.contrast;
+    dst.tone.saturation = t.saturation;
+    dst.tone.brightness = t.brightness;
+    dst.tone.warmth = t.warmth;
+    dst.tone.tint = t.tint;
+    dst.tone.highlights = t.highlights;
+    dst.tone.shadows = t.shadows;
+    dst.tone.whites = t.whites;
+    dst.tone.blacks = t.blacks;
+    dst.tone.ambiance = t.ambiance;
+
+    dst.vibrance = t.vibrance;
+    dst.clarity = t.clarity;
+
+    final hsl = state.hsl;
+    _copyHslBand(dst.hsl.red, hsl.red);
+    _copyHslBand(dst.hsl.orange, hsl.orange);
+    _copyHslBand(dst.hsl.yellow, hsl.yellow);
+    _copyHslBand(dst.hsl.green, hsl.green);
+    _copyHslBand(dst.hsl.aqua, hsl.aqua);
+    _copyHslBand(dst.hsl.blue, hsl.blue);
+    _copyHslBand(dst.hsl.purple, hsl.purple);
+    _copyHslBand(dst.hsl.magenta, hsl.magenta);
+
+    final e = state.effects;
+    dst.effects.bwMode = e.bwMode ? 1 : 0;
+    dst.effects.grain = e.grain;
+    dst.effects.vintage = e.vintage;
+    dst.effects.drama = e.drama;
+    dst.effects.bloom = e.bloom;
+    dst.effects.glow = e.glow;
+    dst.effects.chromaticAberration = e.chromaticAberration;
+    dst.effects.lensBlur = e.lensBlur;
+
+    final v = state.vignette;
+    dst.vignette.amount = v.amount;
+    dst.vignette.radius = v.radius;
+    dst.vignette.feather = v.feather;
+    dst.vignette.centerX = v.centerX;
+    dst.vignette.centerY = v.centerY;
+
+    dst.structure = state.details.structure;
+    dst.sharpening = state.details.sharpening;
+  }
+}
+
+/// Safe Dart wrapper around an opaque native `LumaFixSession` handle.
+/// Eliminates per-frame source copies and intermediate native heap allocations.
+class NativeRenderSession {
+  final LumaFixNativeEngine _engine;
+  ffi.Pointer<LumaFixSessionOpaque> _handle;
+  int _width;
+  int _height;
+  int _numChannels;
+  bool _disposed = false;
+
+  // Reusable small parameter structs owned by this session
+  final ffi.Pointer<LumaFixPipelineParameters> _paramsPtr =
+      calloc<LumaFixPipelineParameters>();
+  final ffi.Pointer<LumaFixImageBuffer> _outViewPtr =
+      calloc<LumaFixImageBuffer>();
+
+  NativeRenderSession._(
+    this._engine,
+    this._handle,
+    this._width,
+    this._height,
+    this._numChannels,
+  );
+
+  bool get isDisposed => _disposed;
+  int get width => _width;
+  int get height => _height;
+  int get numChannels => _numChannels;
+  int get rawHandleAddress => _handle.address;
+
+  void _ensureNotDisposed() {
+    if (_disposed || _handle.address == 0) {
+      throw StateError('NativeRenderSession has been disposed');
+    }
+  }
+
+  /// Replaces the source image in the native session.
+  void updateSource({
+    required Uint8List rgbaBytes,
+    required int width,
+    required int height,
+    int numChannels = 4,
+  }) {
+    _ensureNotDisposed();
+    final totalBytes = width * height * numChannels;
+    if (rgbaBytes.lengthInBytes < totalBytes) {
+      throw ArgumentError('Input byte array too small for ${width}x$height');
+    }
+    final srcDataPtr = calloc<ffi.Uint8>(totalBytes);
+    final srcBuf = calloc<LumaFixImageBuffer>();
+    try {
+      srcDataPtr.asTypedList(totalBytes).setRange(0, totalBytes, rgbaBytes);
+      srcBuf.ref.data = srcDataPtr;
+      srcBuf.ref.width = width;
+      srcBuf.ref.height = height;
+      srcBuf.ref.strideBytes = width * numChannels;
+      srcBuf.ref.format = (numChannels == 3)
+          ? LumaFixPixelFormat.rgb888
+          : LumaFixPixelFormat.rgba8888;
+      final st = _engine._sessionUpdateSource(_handle, srcBuf);
+      if (st != LumaFixStatusCode.success) {
+        throw StateError(
+          'lumafix_session_update_source failed with code $st: ${_engine.getStatusString(st)}',
+        );
+      }
+      _width = width;
+      _height = height;
+      _numChannels = numChannels;
+    } finally {
+      calloc.free(srcBuf);
+      calloc.free(srcDataPtr);
+    }
+  }
+
+  /// Lock-free cancellation for any in-flight render with generation < [newGeneration].
+  void cancel(int newGeneration) {
+    if (_disposed || _handle.address == 0) return;
+    _engine._sessionCancel(_handle, newGeneration);
+  }
+
+  /// Renders [state] for monotonic [generation]. Returns `null` if cancelled by a newer generation.
+  Uint8List? render(EditState state, {required int generation}) {
+    _ensureNotDisposed();
+    LumaFixNativeEngine.fillPipelineParameters(_paramsPtr.ref, state);
+
+    ffi.Pointer<LumaFixToneCurves> curvesPtr = ffi.Pointer.fromAddress(0);
+    ffi.Pointer<LumaFixCurvePoint> rgbPts = ffi.Pointer.fromAddress(0);
+    ffi.Pointer<LumaFixCurvePoint> redPts = ffi.Pointer.fromAddress(0);
+    ffi.Pointer<LumaFixCurvePoint> greenPts = ffi.Pointer.fromAddress(0);
+    ffi.Pointer<LumaFixCurvePoint> bluePts = ffi.Pointer.fromAddress(0);
+
+    try {
+      final curves = state.curves;
+      if (!curves.isIdentity) {
+        curvesPtr = calloc<LumaFixToneCurves>();
+        rgbPts = LumaFixNativeEngine._allocateCurvePoints(curves.rgb);
+        redPts = LumaFixNativeEngine._allocateCurvePoints(curves.red);
+        greenPts = LumaFixNativeEngine._allocateCurvePoints(curves.green);
+        bluePts = LumaFixNativeEngine._allocateCurvePoints(curves.blue);
+
+        curvesPtr.ref.rgb.points = rgbPts;
+        curvesPtr.ref.rgb.pointCount = curves.rgb.length;
+        curvesPtr.ref.red.points = redPts;
+        curvesPtr.ref.red.pointCount = curves.red.length;
+        curvesPtr.ref.green.points = greenPts;
+        curvesPtr.ref.green.pointCount = curves.green.length;
+        curvesPtr.ref.blue.points = bluePts;
+        curvesPtr.ref.blue.pointCount = curves.blue.length;
+      }
+
+      final st = _engine._sessionRender(
+        _handle,
+        _paramsPtr,
+        curvesPtr,
+        generation,
+        _outViewPtr,
+      );
+      if (st == LumaFixStatusCode.cancelled) {
+        return null;
+      }
+      if (st != LumaFixStatusCode.success) {
+        throw StateError(
+          'lumafix_session_render failed with code $st: ${_engine.getStatusString(st)}',
+        );
+      }
+
+      final totalBytes = _width * _height * _numChannels;
+      final outList = Uint8List(totalBytes);
+      outList.setRange(0, totalBytes, _outViewPtr.ref.data.asTypedList(totalBytes));
+      return outList;
+    } finally {
+      if (rgbPts.address != 0) calloc.free(rgbPts);
+      if (redPts.address != 0) calloc.free(redPts);
+      if (greenPts.address != 0) calloc.free(greenPts);
+      if (bluePts.address != 0) calloc.free(bluePts);
+      if (curvesPtr.address != 0) calloc.free(curvesPtr);
+    }
+  }
+
+  /// Safely destroys the native session. Idempotent.
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    if (_handle.address != 0) {
+      _engine._sessionDestroy(_handle);
+      _handle = ffi.Pointer.fromAddress(0);
+    }
+    calloc.free(_paramsPtr);
+    calloc.free(_outViewPtr);
   }
 }
