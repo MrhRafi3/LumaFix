@@ -98,9 +98,10 @@ class NativePreviewWorker {
   static SessionCancelDart? _lookupCancelFn() {
     if (!LumaFixNativeEngine.isAvailable) return null;
     try {
-      final dylib = ffi.DynamicLibrary.open(
-        LumaFixNativeEngine.activeLibraryPath ?? 'liblumafix_core.dylib',
-      );
+      final path = LumaFixNativeEngine.activeLibraryPath;
+      final dylib = (path == 'process')
+          ? ffi.DynamicLibrary.process()
+          : ffi.DynamicLibrary.open(path ?? 'liblumafix_core.dylib');
       return dylib.lookupFunction<
         ffi.Int32 Function(ffi.Pointer<LumaFixSessionOpaque>, ffi.Uint64),
         int Function(ffi.Pointer<LumaFixSessionOpaque>, int)

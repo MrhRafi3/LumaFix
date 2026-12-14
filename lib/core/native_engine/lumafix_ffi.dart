@@ -544,6 +544,25 @@ class LumaFixNativeEngine {
     if (customLibraryPath != null && customLibraryPath.isNotEmpty) {
       dylib = ffi.DynamicLibrary.open(customLibraryPath);
       activeLibraryPath = customLibraryPath;
+    } else if (Platform.isIOS) {
+      // Static-linked symbols in Runner executable via -force_load, or embedded framework fallback
+      try {
+        final proc = ffi.DynamicLibrary.process();
+        if (proc.providesSymbol('lumafix_get_version')) {
+          dylib = proc;
+          activeLibraryPath = 'process';
+        } else {
+          dylib = ffi.DynamicLibrary.open(
+            'lumafix_core.framework/lumafix_core',
+          );
+          activeLibraryPath = 'lumafix_core.framework/lumafix_core';
+        }
+      } catch (_) {
+        dylib = ffi.DynamicLibrary.open(
+          'lumafix_core.framework/lumafix_core',
+        );
+        activeLibraryPath = 'lumafix_core.framework/lumafix_core';
+      }
     } else if (Platform.isMacOS) {
       final exeDir = File(Platform.resolvedExecutable).parent.path;
       final defaultPaths = [

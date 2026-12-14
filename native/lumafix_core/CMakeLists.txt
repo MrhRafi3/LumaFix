@@ -25,10 +25,18 @@ if(APPLE)
     list(APPEND LUMAFIX_SOURCES src/lumafix_vision.mm)
 endif()
 
-# Main shared library target for Dart FFI
-add_library(lumafix_core SHARED
-    ${LUMAFIX_SOURCES}
-)
+option(LUMAFIX_STATIC_LIB "Build lumafix_core as a static library (e.g. for iOS)" OFF)
+
+# Main library target for Dart FFI
+if(LUMAFIX_STATIC_LIB)
+    add_library(lumafix_core STATIC
+        ${LUMAFIX_SOURCES}
+    )
+else()
+    add_library(lumafix_core SHARED
+        ${LUMAFIX_SOURCES}
+    )
+endif()
 
 if(APPLE)
     find_library(VISION_FRAMEWORK Vision)
@@ -63,7 +71,7 @@ set_target_properties(lumafix_core PROPERTIES
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-if(NOT ANDROID)
+if(NOT ANDROID AND NOT IOS AND NOT LUMAFIX_STATIC_LIB)
     # Native unit test runner
     add_executable(test_lumafix_engine
         tests/test_lumafix_engine.cpp
