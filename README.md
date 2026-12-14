@@ -10,7 +10,7 @@ Crafted for photographers, visual artists, and enthusiasts who demand non-destru
 
 <br>
 
-[![Flutter](https://img.shields.io/badge/Flutter-3.44+-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev/)
+[![Flutter](https://img.shields.io/badge/Flutter-3.50+-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev/)
 [![Dart](https://img.shields.io/badge/Dart-3.12+-0175C2?style=for-the-badge&logo=dart&logoColor=white)](https://dart.dev/)
 [![C++](https://img.shields.io/badge/C++-17-00599C?style=for-the-badge&logo=c%2B%2B&logoColor=white)](https://isocpp.org/)
 [![Platform](https://img.shields.io/badge/Platforms-Android%20%7C%20iOS%20%7C%20macOS-black?style=for-the-badge)](https://github.com/MrhRafi3/LumaFix)
@@ -44,7 +44,7 @@ Operating with zero cloud dependencies, LumaFix provides immediate interactive f
 
 | Component | Technology | Description |
 |---|---|---|
-| **UI & Framework** | Flutter 3.44+ / Dart 3.12+ | Liquid Glass design language, custom gestures, tactile haptics |
+| **UI & Framework** | Flutter 3.50+ / Dart 3.12+ | Liquid Glass design language, custom gestures, tactile haptics |
 | **Native Core** | C++17 (`lumafix_core`) | Fused image pipeline, zero-allocation pixel loops, SIMD-friendly layout |
 | **Bridge Layer** | Dart FFI (`dart:ffi`) | Low-overhead C ABI bindings with automatic memory management |
 | **Build System** | CMake 3.15+ & Gradle | Multiplatform build configuration for Android, macOS, iOS, Windows, Linux |
@@ -100,10 +100,10 @@ flutter run
 LumaFix enforces thorough verification across both Flutter and native C++ subsystems:
 
 ```bash
-# Run complete Flutter test suite (155+ unit & widget tests)
+# Run complete Flutter test suite (212 unit & widget tests)
 flutter test
 
-# Run C++ native unit tests (27 comprehensive parity & numerical tests)
+# Run C++ native unit tests (35 comprehensive parity & numerical tests)
 ./native/lumafix_core/build/test_lumafix_engine
 
 # Run static analysis
@@ -136,6 +136,10 @@ lumafix/
 ├── assets/                     # Curated high-res samples, fonts & icons
 └── test/                       # Comprehensive Flutter test suite
 ```
+
+## 📦 Android Release (`v1.0.0`)
+
+Production Android builds (`app-release.apk` and `app-release.aab`, version `1.0.0+1`, application ID `com.lumafix.lumafix`) bundle `liblumafix_core.so` for `arm64-v8a`, `armeabi-v7a`, and `x86_64`, and are published on [GitHub Releases](https://github.com/MrhRafi3/LumaFix/releases) with `SHA256SUMS.txt` verification. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## 👨‍💻 Developer
 
