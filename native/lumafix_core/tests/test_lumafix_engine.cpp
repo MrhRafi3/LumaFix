@@ -973,6 +973,122 @@ static bool test_subject_segmentation() {
     return true;
 }
 
+static bool test_multithread_determinism() {
+    const int32_t w = 320;
+    const int32_t h = 240;
+    std::vector<uint8_t> src_mem(static_cast<size_t>(w * h * 4));
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const size_t idx = static_cast<size_t>((y * w + x) * 4);
+            src_mem[idx + 0] = static_cast<uint8_t>((x * 255) / w);
+            src_mem[idx + 1] = static_cast<uint8_t>((y * 255) / h);
+            src_mem[idx + 2] = static_cast<uint8_t>(((x + y) * 255) / (w + h));
+            src_mem[idx + 3] = 255;
+        }
+    }
+
+    LumaFixImageBuffer src = make_test_buffer(src_mem.data(), w, h, w * 4);
+    std::vector<uint8_t> dst1_mem(src_mem.size(), 0);
+    std::vector<uint8_t> dst2_mem(src_mem.size(), 0);
+    LumaFixImageBuffer dst1 = make_test_buffer(dst1_mem.data(), w, h, w * 4);
+    LumaFixImageBuffer dst2 = make_test_buffer(dst2_mem.data(), w, h, w * 4);
+
+    LumaFixPipelineParameters p{};
+    p.tone.exposure = 18.0f;
+    p.tone.contrast = 12.0f;
+    p.tone.saturation = 15.0f;
+    p.vibrance = 25.0f;
+    p.clarity = 20.0f;
+    p.hsl.red.hue = 15.0f;
+    p.hsl.blue.saturation = 30.0f;
+    p.effects.grain = 25.0f;
+    p.effects.drama = 15.0f;
+    p.vignette.amount = -30.0f;
+    p.vignette.radius = 45.0f;
+    p.vignette.feather = 35.0f;
+    p.vignette.center_x = 0.5f;
+    p.vignette.center_y = 0.5f;
+    p.structure = 20.0f;
+    p.sharpening = 25.0f;
+
+    TEST_ASSERT(lumafix_process_pipeline_rgba8(&src, &dst1, &p, nullptr) == LUMAFIX_SUCCESS, "Run 1 must succeed");
+    TEST_ASSERT(lumafix_process_pipeline_rgba8(&src, &dst2, &p, nullptr) == LUMAFIX_SUCCESS, "Run 2 must succeed");
+    TEST_ASSERT(std::memcmp(dst1_mem.data(), dst2_mem.data(), dst1_mem.size()) == 0,
+                "Repeated multithreaded pipeline runs must be bit-for-bit identical");
+    return true;
+}
+
+static bool test_lens_blur_sliding_accuracy() {
+    const int32_t w = 32;
+    const int32_t h = 32;
+    std::vector<uint8_t> src_mem(static_cast<size_t>(w * h * 4), 0);
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const size_t idx = static_cast<size_t>((y * w + x) * 4);
+            src_mem[idx + 0] = static_cast<uint8_t>((x * 7 + y * 3) % 256);
+            src_mem[idx + 1] = static_cast<uint8_t>((x * 5 + y * 11) % 256);
+            src_mem[idx + 2] = static_cast<uint8_t>((x * 13 + y * 2) % 256);
+            src_mem[idx + 3] = 200;
+        }
+    }
+
+    LumaFixImageBuffer src = make_test_buffer(src_mem.data(), w, h, w * 4);
+    std::vector<uint8_t> dst_mem(src_mem.size(), 0);
+    LumaFixImageBuffer dst = make_test_buffer(dst_mem.data(), w, h, w * 4);
+
+    LumaFixPipelineParameters p{};
+    p.vignette.radius = 50.0f;
+    p.vignette.feather = 50.0f;
+    p.vignette.center_x = 0.5f;
+    p.vignette.center_y = 0.5f;
+    p.effects.lens_blur = 50.0f; // radius = round(0.5 * 8) = 4
+
+    TEST_ASSERT(lumafix_process_pipeline_rgba8(&src, &dst, &p, nullptr) == LUMAFIX_SUCCESS, "Lens blur must succeed");
+
+    // Verify alpha preserved and center pixel equals separable box average (radius=4)
+    TEST_ASSERT(dst_mem[(16 * w + 16) * 4 + 3] == 200, "Alpha must be preserved by lens blur");
+    std::vector<uint8_t> h_pass(src_mem.size(), 0);
+    const int radius = 4;
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            int sr = 0, count = 0;
+            for (int kx = std::max(0, x - radius); kx <= std::min(w - 1, x + radius); ++kx) {
+                sr += src_mem[(y * w + kx) * 4];
+                count++;
+            }
+            h_pass[(y * w + x) * 4] = static_cast<uint8_t>(sr / count);
+        }
+    }
+    int vr = 0, vcount = 0;
+    for (int ky = 16 - radius; ky <= 16 + radius; ++ky) {
+        vr += h_pass[(ky * w + 16) * 4];
+        vcount++;
+    }
+    TEST_ASSERT(dst_mem[(16 * w + 16) * 4] == static_cast<uint8_t>(vr / vcount),
+                "Sliding window lens blur must match exact separable box average");
+    return true;
+}
+
+static bool test_large_image_12mp() {
+    const int32_t w = 4000;
+    const int32_t h = 3000;
+    std::vector<uint8_t> buf_mem(static_cast<size_t>(w) * static_cast<size_t>(h) * 4, 128);
+    LumaFixImageBuffer buf = make_test_buffer(buf_mem.data(), w, h, w * 4);
+
+    LumaFixPipelineParameters p{};
+    p.tone.exposure = 10.0f;
+    p.vibrance = 15.0f;
+    p.vignette.radius = 50.0f;
+    p.vignette.feather = 50.0f;
+    p.vignette.center_x = 0.5f;
+    p.vignette.center_y = 0.5f;
+
+    TEST_ASSERT(lumafix_process_pipeline_rgba8(&buf, &buf, &p, nullptr) == LUMAFIX_SUCCESS,
+                "12MP in-place pipeline must succeed");
+    TEST_ASSERT(buf_mem[3] == 128, "Alpha must be preserved on 12MP image");
+    return true;
+}
+
 int main() {
     printf("========================================\n");
     printf("LumaFix Core Native Unit Test Suite\n");
@@ -1006,6 +1122,9 @@ int main() {
     RUN_TEST(test_sharpening_native);
     RUN_TEST(test_skin_tone_protection);
     RUN_TEST(test_subject_segmentation);
+    RUN_TEST(test_multithread_determinism);
+    RUN_TEST(test_lens_blur_sliding_accuracy);
+    RUN_TEST(test_large_image_12mp);
 
     printf("========================================\n");
     printf("Result: %d / %d tests passed\n", g_tests_passed, g_tests_run);

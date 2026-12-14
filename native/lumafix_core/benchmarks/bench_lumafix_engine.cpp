@@ -315,6 +315,93 @@ int main() {
         print_benchmark_row("12 MP Phase 6 Unified Pipeline", s);
     }
 
+    // Expanded Stage A Kernel & Resolution Benchmarks
+    printf("\n--- Stage A Kernel Benchmarks (1200x670) ---\n");
+    {
+        LumaFixHslParameters hsl{};
+        hsl.red.hue = 15.0f; hsl.blue.saturation = 30.0f; hsl.green.luminance = -10.0f;
+        std::vector<double> times;
+        times.reserve(iterations);
+        for (int i = 0; i < warm_up; i++) lumafix_process_hsl_rgba8(&src, &dst, &hsl);
+        for (int i = 0; i < iterations; i++) {
+            auto start = std::chrono::high_resolution_clock::now();
+            lumafix_process_hsl_rgba8(&src, &dst, &hsl);
+            auto end = std::chrono::high_resolution_clock::now();
+            times.push_back(std::chrono::duration<double, std::milli>(end - start).count());
+        }
+        print_benchmark_row("HSL 8-Band Mixer", compute_stats(times));
+    }
+    {
+        LumaFixPipelineParameters p{};
+        p.vignette.radius = 50.0f; p.vignette.feather = 50.0f;
+        p.vignette.center_x = 0.5f; p.vignette.center_y = 0.5f;
+        p.effects.lens_blur = 60.0f;
+        std::vector<double> times;
+        times.reserve(iterations);
+        for (int i = 0; i < warm_up; i++) lumafix_process_pipeline_rgba8(&src, &dst, &p, nullptr);
+        for (int i = 0; i < iterations; i++) {
+            auto start = std::chrono::high_resolution_clock::now();
+            lumafix_process_pipeline_rgba8(&src, &dst, &p, nullptr);
+            auto end = std::chrono::high_resolution_clock::now();
+            times.push_back(std::chrono::duration<double, std::milli>(end - start).count());
+        }
+        print_benchmark_row("Lens Blur (strength 60)", compute_stats(times));
+    }
+    {
+        LumaFixPipelineParameters p{};
+        p.vignette.radius = 50.0f; p.vignette.feather = 50.0f;
+        p.vignette.center_x = 0.5f; p.vignette.center_y = 0.5f;
+        p.sharpening = 50.0f;
+        std::vector<double> times;
+        times.reserve(iterations);
+        for (int i = 0; i < warm_up; i++) lumafix_process_pipeline_rgba8(&src, &dst, &p, nullptr);
+        for (int i = 0; i < iterations; i++) {
+            auto start = std::chrono::high_resolution_clock::now();
+            lumafix_process_pipeline_rgba8(&src, &dst, &p, nullptr);
+            auto end = std::chrono::high_resolution_clock::now();
+            times.push_back(std::chrono::duration<double, std::milli>(end - start).count());
+        }
+        print_benchmark_row("Sharpening (strength 50)", compute_stats(times));
+    }
+
+    auto bench_res = [&](const char* label, int32_t rw, int32_t rh, int runs) {
+        const size_t bytes = static_cast<size_t>(rw) * static_cast<size_t>(rh) * 4;
+        std::vector<uint8_t> r_src(bytes, 128);
+        std::vector<uint8_t> r_dst(bytes, 0);
+        LumaFixImageBuffer bs{r_src.data(), rw, rh, rw * 4, LUMAFIX_PIXEL_FORMAT_RGBA8888};
+        LumaFixImageBuffer bd{r_dst.data(), rw, rh, rw * 4, LUMAFIX_PIXEL_FORMAT_RGBA8888};
+
+        LumaFixPipelineParameters pipe_params{};
+        pipe_params.tone = adv_params;
+        pipe_params.vibrance = 25.0f;
+        pipe_params.clarity = 20.0f;
+        pipe_params.effects.drama = 15.0f;
+        pipe_params.effects.vintage = 10.0f;
+        pipe_params.effects.grain = 10.0f;
+        pipe_params.vignette.amount = -35.0f;
+        pipe_params.vignette.radius = 45.0f;
+        pipe_params.vignette.feather = 35.0f;
+        pipe_params.vignette.center_x = 0.5f;
+        pipe_params.vignette.center_y = 0.5f;
+        pipe_params.structure = 15.0f;
+
+        lumafix_process_pipeline_rgba8(&bs, &bd, &pipe_params, &curves); // warm-up
+        std::vector<double> times;
+        times.reserve(static_cast<size_t>(runs));
+        for (int i = 0; i < runs; ++i) {
+            auto start = std::chrono::high_resolution_clock::now();
+            lumafix_process_pipeline_rgba8(&bs, &bd, &pipe_params, &curves);
+            auto end = std::chrono::high_resolution_clock::now();
+            times.push_back(std::chrono::duration<double, std::milli>(end - start).count());
+        }
+        print_benchmark_row(label, compute_stats(times));
+    };
+
+    printf("\n--- Multi-Resolution Unified Pipeline ---\n");
+    bench_res("1080p (1920x1080, 2.1 MP)", 1920, 1080, 20);
+    bench_res("24 MP (6000x4000, 24 MP)", 6000, 4000, 5);
+    bench_res("48 MP (8000x6000, 48 MP)", 8000, 6000, 3);
+
     printf("\n========================================================================================\n");
     printf("Benchmark Complete.\n");
     printf("========================================================================================\n");

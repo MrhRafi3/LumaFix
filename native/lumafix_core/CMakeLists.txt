@@ -8,7 +8,17 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # Public include directory
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include)
 
-set(LUMAFIX_SOURCES src/lumafix_engine.cpp)
+find_package(Threads REQUIRED)
+
+set(LUMAFIX_SOURCES
+    src/lumafix_engine_c_api.cpp
+    src/core/thread_pool.cpp
+    src/core/buffer_pool.cpp
+    src/color/tone_lut.cpp
+    src/color/hsl_mixer.cpp
+    src/filters/effects_kernels.cpp
+    src/pipeline/pipeline_executor.cpp
+)
 
 if(APPLE)
     enable_language(OBJCXX)
@@ -37,6 +47,10 @@ target_include_directories(lumafix_core PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
 )
+target_include_directories(lumafix_core PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(lumafix_core PRIVATE Threads::Threads)
 
 target_compile_definitions(lumafix_core PRIVATE LUMAFIX_BUILDING_DLL)
 
@@ -58,7 +72,9 @@ if(NOT ANDROID)
 
     target_include_directories(test_lumafix_engine PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
     )
+    target_link_libraries(test_lumafix_engine PRIVATE Threads::Threads)
 
     if(APPLE)
         target_link_libraries(test_lumafix_engine PRIVATE
@@ -77,7 +93,9 @@ if(NOT ANDROID)
 
     target_include_directories(bench_lumafix_engine PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
     )
+    target_link_libraries(bench_lumafix_engine PRIVATE Threads::Threads)
 
     if(APPLE)
         target_link_libraries(bench_lumafix_engine PRIVATE
